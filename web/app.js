@@ -1,5 +1,5 @@
 const app = document.getElementById('app');
-const top = document.getElementById('top');
+const topbar = document.getElementById("top");
 let me = null;
 
 const api = async (p, o = {}) => {
@@ -13,7 +13,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&
 const lines = (s) => esc(s).split('\n').map(l => l.trim()).filter(Boolean).map(l => `<p>${l}</p>`).join('');
 
 function drawTop() {
-  top.innerHTML = me
+  topbar.innerHTML = me
     ? `<span class="chip">${esc(me.name)}</span>`
     : '';
 }
