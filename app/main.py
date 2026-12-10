@@ -1,0 +1,290 @@
+"""Sanad: the platform a physical therapy student studies in.
+
+Every route reads and writes Postgres and nothing else. The process can be
+replaced at any moment: a page that was explained once is still explained
+afterwards, because the only record of it is a row.
+"""
+import hashlib
+import io
+import json
+import os
+import secrets
+import time
+
+from flask import Flask, g, jsonify, request, send_from_directory
+
+import db
+import model
+import worker
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WEB = os.path.join(ROOT, "web")
+PROMPT_VERSION = model.PROMPT_VERSION
+
+app = Flask(__name__, static_folder=None)
+
+
+def _hash_password(pw, salt=None):
+    salt = salt or secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 200_000)
+    return "pbkdf2$%s$%s" % (salt, dk.hex())
+
+
+def _check(pw, stored):
+    try:
+        _, salt, _ = stored.split("$")
+    except ValueError:
+        return False
+    return secrets.compare_digest(_hash_password(pw, salt), stored)
+
+
+def student():
+    if getattr(g, "student", None) is not None:
+        return g.student
+    tok = request.cookies.get("sanad")
+    g.student = db.q("SELECT s.* FROM sessions se JOIN students s ON s.id = se.student_id "
+                     "WHERE se.token = %s", (tok,), one=True) if tok else None
+    return g.student
+
+
+def need():
+    s = student()
+    if not s:
+        return None, (jsonify({"error": "محتاج تسجل دخول"}), 401)
+    return s, None
+
+
+@app.get("/api/health")
+def health():
+    ok = db.healthy()
+    row = db.q("SELECT count(*) AS n FROM explanations", one=True)
+    jobs = db.q("SELECT state, count(*) AS n FROM jobs GROUP BY state", one=True)
+    return jsonify({"ok": ok, "explanations": row["n"] if row else 0,
+                    "jobs": jobs, "model": model.MODEL,
+                    "commit": os.environ.get("RENDER_GIT_COMMIT", "")[:8]})
+
+
+@app.post("/api/signup")
+def signup():
+    b = request.get_json(force=True, silent=True) or {}
+    email = (b.get("email") or "").strip().lower()
+    pw = b.get("password") or ""
+    name = (b.get("name") or "").strip() or email.split("@")[0]
+    if "@" not in email or len(pw) < 6:
+        return jsonify({"error": "إيميل صح وكلمة سر ٦ حروف على الأقل"}), 400
+    if db.q("SELECT 1 FROM students WHERE email=%s", (email,), one=True):
+        return jsonify({"error": "الإيميل ده مسجل"}), 409
+    sid = "st_" + secrets.token_hex(8)
+    db.x("INSERT INTO students(id,email,name,pass_hash) VALUES(%s,%s,%s,%s)",
+         (sid, email, name, _hash_password(pw)))
+    tok = secrets.token_urlsafe(32)
+    db.x("INSERT INTO sessions(token,student_id) VALUES(%s,%s)", (tok, sid))
+    r = jsonify({"student": {"id": sid, "email": email, "name": name}})
+    r.set_cookie("sanad", tok, httponly=True, samesite="Lax", max_age=2592000)
+    return r
+
+
+@app.post("/api/login")
+def login():
+    b = request.get_json(force=True, silent=True) or {}
+    s = db.q("SELECT * FROM students WHERE email=%s",
+             ((b.get("email") or "").strip().lower(),), one=True)
+    if not s or not _check(b.get("password") or "", s["pass_hash"]):
+        return jsonify({"error": "الإيميل أو كلمة السر غلط"}), 401
+    tok = secrets.token_urlsafe(32)
+    db.x("INSERT INTO sessions(token,student_id) VALUES(%s,%s)", (tok, s["id"]))
+    r = jsonify({"student": {"id": s["id"], "email": s["email"], "name": s["name"]}})
+    r.set_cookie("sanad", tok, httponly=True, samesite="Lax", max_age=2592000)
+    return r
+
+
+@app.get("/api/me")
+def me():
+    s = student()
+    if not s:
+        return jsonify({"student": None})
+    return jsonify({"student": {"id": s["id"], "email": s["email"], "name": s["name"]}})
+
+
+@app.get("/api/books")
+def books():
+    s, err = need()
+    if err:
+        return err
+    rows = db.q("""
+        SELECT b.sha, b.title, b.pages,
+               (SELECT count(*) FROM explanations e WHERE e.sha=b.sha) AS explained
+        FROM student_books sb JOIN books b ON b.sha = sb.sha
+        WHERE sb.student_id=%s ORDER BY sb.added_at DESC""", (s["id"],))
+    return jsonify({"books": rows})
+
+
+@app.post("/api/books")
+def upload():
+    s, err = need()
+    if err:
+        return err
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "مفيش ملف"}), 400
+    raw = f.read()
+    if len(raw) > 60 * 1024 * 1024:
+        return jsonify({"error": "الملف أكبر من ٦٠ ميجا"}), 413
+    sha = hashlib.sha256(raw).hexdigest()[:16]
+    if not db.q("SELECT 1 FROM books WHERE sha=%s", (sha,), one=True):
+        import fitz
+        doc = fitz.open(stream=raw, filetype="pdf")
+        title = (request.form.get("title") or "").strip() or (doc.metadata or {}).get("title") or f.filename
+        pages = doc.page_count
+        db.x("INSERT INTO books(sha,title,subject,pages,pdf) VALUES(%s,%s,%s,%s,%s)",
+             (sha, title[:200], (request.form.get("subject") or "")[:80], pages, raw))
+        for i in range(pages):
+            txt = doc[i].get_text("text") or ""
+            db.x("INSERT INTO pages(sha,page,text) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
+                 (sha, i + 1, txt))
+        doc.close()
+    db.x("INSERT INTO student_books(student_id,sha) VALUES(%s,%s) ON CONFLICT DO NOTHING",
+         (s["id"], sha))
+    return jsonify({"sha": sha})
+
+
+@app.get("/api/books/<sha>")
+def book(sha):
+    s, err = need()
+    if err:
+        return err
+    b = db.q("SELECT sha,title,subject,pages FROM books WHERE sha=%s", (sha,), one=True)
+    if not b:
+        return jsonify({"error": "not found"}), 404
+    explained = [r["page"] for r in db.q(
+        "SELECT page FROM explanations WHERE sha=%s AND prompt_ver=%s ORDER BY page",
+        (sha, PROMPT_VERSION))]
+    b["explained"] = explained
+    return jsonify(b)
+
+
+@app.post("/api/books/<sha>/pages/<int:page>/explain")
+def explain(sha, page):
+    s, err = need()
+    if err:
+        return err
+    row = db.q("SELECT payload, provider, model FROM explanations WHERE sha=%s AND page=%s "
+               "AND prompt_ver=%s", (sha, page, PROMPT_VERSION), one=True)
+    if row:
+        db.x("UPDATE explanations SET hits=hits+1 WHERE sha=%s AND page=%s AND prompt_ver=%s",
+             (sha, page, PROMPT_VERSION))
+        return jsonify({"ready": True, "payload": row["payload"], "cached": True,
+                        "provider": row["provider"]})
+    job = db.q("SELECT id, state FROM jobs WHERE sha=%s AND page=%s AND prompt_ver=%s "
+               "AND state IN ('queued','running')", (sha, page, PROMPT_VERSION), one=True)
+    if not job:
+        job = db.q("INSERT INTO jobs(kind,sha,page,prompt_ver) VALUES('explain',%s,%s,%s) "
+                   "RETURNING id, state", (sha, page, PROMPT_VERSION), one=True)
+    return jsonify({"ready": False, "job_id": job["id"], "state": job["state"]}), 202
+
+
+@app.get("/api/jobs/<int:job_id>")
+def job(job_id):
+    row = db.q("SELECT id, state, error FROM jobs WHERE id=%s", (job_id,), one=True)
+    if not row:
+        return jsonify({"error": "not found"}), 404
+    out = {"id": row["id"], "state": row["state"]}
+    if row["state"] == "failed":
+        out["error"] = row["error"]
+    return jsonify(out)
+
+
+@app.post("/api/books/<sha>/pages/<int:page>/ask")
+def ask(sha, page):
+    s, err = need()
+    if err:
+        return err
+    body = request.get_json(force=True, silent=True) or {}
+    qtext = (body.get("q") or "").strip()
+    if len(qtext) < 3:
+        return jsonify({"error": "اكتب سؤالك"}), 400
+    pg = db.q("SELECT text FROM pages WHERE sha=%s AND page=%s", (sha, page), one=True)
+    if not pg:
+        return jsonify({"error": "not found"}), 404
+    att = (body.get("attachment_text") or "").strip() or None
+    try:
+        ans, meta = model.answer_question(pg["text"], qtext, att)
+    except Exception as e:
+        return jsonify({"error": "الموديل مش متاح دلوقتي، جرّب تاني بعد شوية",
+                        "reason": str(e)[:200]}), 503
+    db.x("""INSERT INTO questions(sha,page,student_id,question,answer,pointer,attachment,provider)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+         (sha, page, s["id"], qtext, ans["answer"], ans["pointer"],
+          (body.get("attachment_name") or ""), meta["provider"]))
+    return jsonify(ans)
+
+
+@app.post("/api/attach")
+def attach():
+    """Read an attachment into text, or say plainly that it could not be read.
+
+    Bounded on purpose: the first eight pages or 20k characters, and the answer
+    says which pages it used when the bound cut something.
+    """
+    s, err = need()
+    if err:
+        return err
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "مفيش ملف"}), 400
+    raw = f.read()
+    if len(raw) > 25 * 1024 * 1024:
+        return jsonify({"error": "الملف أكبر من ٢٥ ميجا"}), 413
+    name = f.filename or "file"
+    low = name.lower()
+    text, used, note = "", 0, ""
+    try:
+        if low.endswith(".pdf"):
+            import fitz
+            doc = fitz.open(stream=raw, filetype="pdf")
+            n = min(doc.page_count, 8)
+            text = "\n".join((doc[i].get_text("text") or "") for i in range(n))
+            used = n
+            if doc.page_count > n:
+                note = "قرأت أول %d صفحة من %d" % (n, doc.page_count)
+            doc.close()
+        elif low.endswith(".docx"):
+            import re
+            import zipfile
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                xml = z.read("word/document.xml").decode("utf-8", "replace")
+            text = re.sub(r"<[^>]+>", " ", xml)
+        elif low.endswith(".pptx"):
+            import re
+            import zipfile
+            parts = []
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                names = sorted(n for n in z.namelist() if n.startswith("ppt/slides/slide"))
+                for n in names[:12]:
+                    parts.append(re.sub(r"<[^>]+>", " ", z.read(n).decode("utf-8", "replace")))
+            text = "\n".join(parts)
+            used = min(len(names), 12)
+        elif low.endswith((".txt", ".md", ".csv")):
+            text = raw.decode("utf-8", "replace")
+        else:
+            return jsonify({"error": "مش قادر أقرا الصيغة دي (%s). ابعت PDF أو صورة واضحة." % name}), 415
+    except Exception as e:
+        return jsonify({"error": "مش قادر أقرا الملف ده"}), 415
+    text = " ".join(text.split())[:20000]
+    if not text.strip():
+        return jsonify({"error": "الملف مفيهوش نص مقروء (يمكن يكون صورة ممسوحة)"}), 415
+    return jsonify({"text": text, "name": name, "pages_used": used, "note": note})
+
+
+@app.get("/")
+def index():
+    return send_from_directory(WEB, "index.html")
+
+
+@app.get("/<path:path>")
+def static_files(path):
+    return send_from_directory(WEB, path)
+
+
+db.init()
+worker.start()

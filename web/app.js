@@ -1,0 +1,197 @@
+const app = document.getElementById('app');
+const top = document.getElementById('top');
+let me = null;
+
+const api = async (p, o = {}) => {
+  const r = await fetch(p, { credentials: 'same-origin', ...o });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error((d && (d.error || d.reason)) || ('خطأ ' + r.status));
+  return d;
+};
+const post = (p, b) => api(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const lines = (s) => esc(s).split('\n').map(l => l.trim()).filter(Boolean).map(l => `<p>${l}</p>`).join('');
+
+function drawTop() {
+  top.innerHTML = me
+    ? `<span class="chip">${esc(me.name)}</span>`
+    : '';
+}
+
+async function boot() {
+  me = (await api('/api/me')).student;
+  drawTop();
+  if (!me) return auth();
+  books();
+}
+
+function auth() {
+  app.innerHTML = `
+  <div class="card">
+    <h1>ادخل أو اعمل حساب</h1>
+    <p class="muted">مجاني، من غير كارت. ارفع كتابك الإنجليزي، وافهم كل صفحة بالمصري.</p>
+    <div style="margin-top:12px"><input id="em" type="email" placeholder="الإيميل"></div>
+    <div style="margin-top:8px"><input id="pw" type="password" placeholder="كلمة السر"></div>
+    <div class="row" style="margin-top:12px">
+      <button id="in">دخول</button>
+      <button class="ghost" id="up">حساب جديد</button>
+    </div>
+    <div class="tiny" id="err" style="margin-top:8px"></div>
+  </div>`;
+  const go = async (signup) => {
+    try {
+      const body = { email: em.value.trim(), password: pw.value };
+      await post(signup ? '/api/signup' : '/api/login', body);
+      await boot();
+    } catch (e) { document.getElementById('err').textContent = e.message; }
+  };
+  document.getElementById('in').onclick = () => go(false);
+  document.getElementById('up').onclick = () => go(true);
+}
+
+async function books() {
+  const d = await api('/api/books');
+  app.innerHTML = `
+  <div class="card">
+    <h1>كتبك</h1>
+    <p class="muted">الكتاب الإنجليزي بتاعك، وكل صفحة تشرحها مرة واحدة تفضل لكل الطلبة اللي عندهم نفس الكتاب.</p>
+    <div class="row" style="margin-top:12px">
+      <input type="file" id="f" accept="application/pdf">
+      <button id="send">ارفع الكتاب</button>
+    </div>
+    <div class="tiny" id="upMsg" style="margin-top:8px">أقصى حجم ٦٠ ميجا، PDF فقط في النسخة دي.</div>
+  </div>
+  <div class="card">
+    ${d.books.length ? d.books.map(b => `
+      <div class="row" style="justify-content:space-between;border-bottom:1px solid #eef1ee;padding:8px 0">
+        <div><b>${esc(b.title)}</b><div class="tiny">${b.pages} صفحة · ${b.explained} صفحة مشروحة</div></div>
+        <button class="ghost" onclick="openBook('${b.sha}')">افتح</button>
+      </div>`).join('') : '<p class="muted">لسه مفيش كتب. ارفع أول كتاب.</p>'}
+  </div>`;
+  document.getElementById('send').onclick = async () => {
+    const f = document.getElementById('f').files[0];
+    if (!f) return;
+    const msg = document.getElementById('upMsg');
+    msg.textContent = 'بنرفع الكتاب ونقرا صفحاته…';
+    const fd = new FormData();
+    fd.append('file', f);
+    try {
+      const r = await api('/api/books', { method: 'POST', body: fd });
+      openBook(r.sha);
+    } catch (e) { msg.textContent = e.message; }
+  };
+}
+
+async function openBook(sha) {
+  const b = await api('/api/books/' + sha);
+  const done = new Set(b.explained);
+  app.innerHTML = `
+  <button class="ghost" onclick="books()">→ كتبك</button>
+  <div class="card" style="margin-top:12px">
+    <h1>${esc(b.title)}</h1>
+    <div class="muted">${b.pages} صفحة · ${done.size} صفحة مشروحة</div>
+    <div class="pages" style="margin-top:14px">
+      ${Array.from({ length: b.pages }, (_, i) => i + 1).map(p => `
+        <div class="pg ${done.has(p) ? 'on' : ''}" onclick="openPage('${sha}',${p})">
+          <b>${p}</b><span class="tiny">${done.has(p) ? 'مشروحة' : 'لسه'}</span>
+        </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+async function openPage(sha, page) {
+  app.innerHTML = `<button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
+    <div class="card" style="margin-top:12px"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
+    <div class="tiny" id="st" style="margin-top:8px"></div></div>`;
+  try {
+    let r = await post(`/api/books/${sha}/pages/${page}/explain`, {});
+    if (!r.ready) {
+      const t0 = Date.now();
+      while (!r.ready) {
+        await new Promise(res => setTimeout(res, 2500));
+        const j = await api('/api/jobs/' + r.job_id);
+        const s = Math.round((Date.now() - t0) / 1000);
+        const st = document.getElementById('st');
+        if (st) st.textContent = `بيتكتب أول مرة، بياخد حوالي دقيقة (${s} ثانية)`;
+        if (j.state === 'done') {
+          r = await post(`/api/books/${sha}/pages/${page}/explain`, {});
+        } else if (j.state === 'failed') {
+          throw new Error('الشرح فشل، جرّب تاني');
+        }
+      }
+    }
+    render(sha, page, r.payload, r.provider, r.cached);
+  } catch (e) {
+    app.innerHTML = `<div class="card"><div class="row">${esc(e.message)}</div></div>`;
+  }
+}
+
+function render(sha, page, p, provider, cached) {
+  const terms = (p.terms || []).map(t => `<span class="chip">${esc(t.ar)} = ${esc(t.en)}</span>`).join(' ');
+  const quiz = (p.quiz || []).map((q, i) => `
+    <div class="sec"><div class="row" style="justify-content:space-between">
+      <b>سؤال ${i + 1}</b><span class="badge">${esc(q.kind || '')}</span></div>
+      <p>${esc(q.q)}</p>
+      <p class="muted"><b>الإجابة النموذجية:</b> ${esc(q.answer)}</p></div>`).join('');
+  app.innerHTML = `
+  <button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
+  <div class="card" style="margin-top:12px">
+    <div class="row" style="justify-content:space-between">
+      <h1 style="margin:0">${esc(p.title || 'صفحة ' + page)}</h1>
+      <span class="chip">${esc(provider || '')}</span>
+    </div>
+    <p class="tiny">صفحة ${page} · ${cached ? 'من الشرح المحفوظ' : 'اتشرحت دلوقتي'}</p>
+    <p>${esc(p.overview || '')}</p>
+  </div>
+  ${(p.sections || []).map(s => `<div class="card"><h2>${esc(s.heading || '')}</h2>${lines(s.body || '')}</div>`).join('')}
+  ${(p.key_points || []).length ? `<div class="card"><h2>أهم النقط</h2><ul>${p.key_points.map(k => `<li>${esc(k)}</li>`).join('')}</ul></div>` : ''}
+  ${terms ? `<div class="card"><h2>المصطلحات</h2><div class="row">${terms}</div></div>` : ''}
+  ${quiz ? `<div class="card"><h2>اختبر نفسك</h2>${quiz}</div>` : ''}
+  ${p.closing ? `<div class="card"><p>${esc(p.closing)}</p></div>` : ''}
+  <div class="card">
+    <h2 style="margin-top:0">اسأل عن الصفحة</h2>
+    <p class="tiny">اكتب سؤالك، ولو محتاج ارفق ملف (PDF أو Word أو PowerPoint) والرد يبقى من الصفحة ومن الملف.</p>
+    <div class="row" style="margin-top:8px">
+      <input id="q" type="text" placeholder="اكتب سؤالك…" style="flex:1">
+      <button id="sendQ">اسأل</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input type="file" id="att">
+      <span class="tiny">أقصى ٢٥ ميجا، وأول ٨ صفحات من الملف</span>
+    </div>
+    <div class="tiny" id="qhint" style="margin-top:6px"></div>
+    <div id="thread"></div>
+  </div>`;
+  let attText = null, attName = '';
+  document.getElementById('att').onchange = async (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    const hint = document.getElementById('qhint');
+    hint.textContent = 'بنقرا الملف…';
+    const fd = new FormData(); fd.append('file', f);
+    try {
+      const r = await api('/api/attach', { method: 'POST', body: fd });
+      attText = r.text; attName = r.name;
+      hint.textContent = 'اتقرأ: ' + r.name + (r.note ? ' — ' + r.note : '');
+    } catch (e) { hint.textContent = e.message; }
+  };
+  const send = async () => {
+    const q = document.getElementById('q').value.trim();
+    if (q.length < 3) return;
+    const hint = document.getElementById('qhint');
+    hint.textContent = 'بيفكر…';
+    try {
+      const r = await post(`/api/books/${sha}/pages/${page}/ask`,
+        { q, attachment_text: attText, attachment_name: attName });
+      document.getElementById('thread').innerHTML +=
+        `<div class="ask-q">${esc(q)}</div><div class="ask-a">${lines(r.answer)}` +
+        (r.pointer ? `<div class="tiny">من: ${esc(r.pointer)}</div>` : '') + `</div>`;
+      document.getElementById('q').value = '';
+      hint.textContent = '';
+    } catch (e) { hint.textContent = e.message; }
+  };
+  document.getElementById('sendQ').onclick = send;
+  document.getElementById('q').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+}
+
+boot();

@@ -1,0 +1,87 @@
+-- Sanad: one Postgres database, no state on the web service's disk.
+-- Every claim the product makes is a row here, so a restart cannot take it away.
+
+CREATE TABLE IF NOT EXISTS students (
+  id          text PRIMARY KEY,
+  email       text UNIQUE NOT NULL,
+  name        text NOT NULL,
+  pass_hash   text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token       text PRIMARY KEY,
+  student_id  text NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  last_seen   timestamptz NOT NULL DEFAULT now()
+);
+
+-- A book is its content: the same textbook uploaded by two students is one row.
+CREATE TABLE IF NOT EXISTS books (
+  sha         text PRIMARY KEY,
+  title       text NOT NULL,
+  subject     text NOT NULL DEFAULT '',
+  pages       int  NOT NULL,
+  pdf         bytea,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS student_books (
+  student_id  text REFERENCES students(id) ON DELETE CASCADE,
+  sha         text REFERENCES books(sha) ON DELETE CASCADE,
+  added_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (student_id, sha)
+);
+
+CREATE TABLE IF NOT EXISTS pages (
+  sha         text REFERENCES books(sha) ON DELETE CASCADE,
+  page        int NOT NULL,
+  text        text NOT NULL DEFAULT '',
+  blocks      jsonb NOT NULL DEFAULT '[]'::jsonb,
+  PRIMARY KEY (sha, page)
+);
+
+-- The explanation. "Explained" is this row and nothing else: there is no flag
+-- anywhere that can say a page is explained when the content is not here.
+CREATE TABLE IF NOT EXISTS explanations (
+  sha         text NOT NULL,
+  page        int  NOT NULL,
+  prompt_ver  text NOT NULL,
+  payload     jsonb NOT NULL,
+  provider    text NOT NULL,
+  model       text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  hits        int NOT NULL DEFAULT 0,
+  PRIMARY KEY (sha, page, prompt_ver)
+);
+
+-- The queue. Claimed with FOR UPDATE SKIP LOCKED so a burst waits in order.
+CREATE TABLE IF NOT EXISTS jobs (
+  id          bigserial PRIMARY KEY,
+  kind        text NOT NULL,
+  sha         text NOT NULL,
+  page        int  NOT NULL,
+  prompt_ver  text NOT NULL,
+  state       text NOT NULL DEFAULT 'queued',
+  attempts    int  NOT NULL DEFAULT 0,
+  not_before  timestamptz NOT NULL DEFAULT now(),
+  claimed_at  timestamptz,
+  error       text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_one_live ON jobs (sha, page, prompt_ver)
+  WHERE state IN ('queued','running');
+
+CREATE TABLE IF NOT EXISTS questions (
+  id          bigserial PRIMARY KEY,
+  sha         text NOT NULL,
+  page        int  NOT NULL,
+  student_id  text REFERENCES students(id) ON DELETE SET NULL,
+  question    text NOT NULL,
+  answer      text NOT NULL,
+  pointer     text NOT NULL DEFAULT '',
+  attachment  text NOT NULL DEFAULT '',
+  provider    text NOT NULL DEFAULT '',
+  created_at  timestamptz NOT NULL DEFAULT now()
+);

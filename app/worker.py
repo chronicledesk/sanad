@@ -1,0 +1,90 @@
+"""The queue worker: one loop, claims a job, does it, retries with backoff.
+
+A burst of students queues here instead of hitting the provider at once, and a
+provider failure is a retry, not a page that lies about being explained.
+"""
+import json
+import os
+import threading
+import time
+import traceback
+
+import db
+import model
+
+
+def claim():
+    row = db.q("""
+        UPDATE jobs SET state='running', claimed_at=now(), attempts=attempts+1,
+                        updated_at=now()
+        WHERE id = (
+          SELECT id FROM jobs
+          WHERE state='queued' AND not_before <= now()
+          ORDER BY id
+          FOR UPDATE SKIP LOCKED
+          LIMIT 1)
+        RETURNING id, kind, sha, page, prompt_ver, attempts
+    """, one=True)
+    return row
+
+
+def finish(job, state, error=None):
+    db.x("UPDATE jobs SET state=%s, error=%s, updated_at=now() WHERE id=%s",
+         (state, (error or "")[:400] or None, job["id"]))
+
+
+def retry_or_fail(job, err):
+    attempts = job["attempts"] or 1
+    if attempts >= 3:
+        return finish(job, "failed", str(err))
+    delay = min(60 * attempts, 600)
+    db.x("""UPDATE jobs SET state='queued', error=%s,
+                   not_before = now() + (%s || ' seconds')::interval,
+                   updated_at=now() WHERE id=%s""",
+         (str(err)[:400], delay, job["id"]))
+
+
+def run_one(job):
+    try:
+        if job["kind"] != "explain":
+            return finish(job, "failed", "unknown job kind")
+        book = db.q("SELECT title, subject FROM books WHERE sha=%s", (job["sha"],), one=True)
+        page = db.q("SELECT text FROM pages WHERE sha=%s AND page=%s",
+                    (job["sha"], job["page"]), one=True)
+        if not book or not page:
+            return finish(job, "failed", "book or page missing")
+        payload, meta = model.explain_page(book["title"], job["page"], page["text"])
+        db.x("""INSERT INTO explanations(sha, page, prompt_ver, payload, provider, model)
+                VALUES (%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (sha, page, prompt_ver) DO UPDATE
+                SET payload=EXCLUDED.payload, provider=EXCLUDED.provider,
+                    model=EXCLUDED.model, created_at=now()""",
+             (job["sha"], job["page"], job["prompt_ver"], json.dumps(payload, ensure_ascii=False),
+              meta["provider"], meta["model"]))
+        finish(job, "done")
+    except Exception as e:
+        traceback.print_exc()
+        retry_or_fail(job, e)
+
+
+def loop(stop: threading.Event, idle=1.0):
+    while not stop.is_set():
+        try:
+            job = claim()
+        except Exception:
+            traceback.print_exc()
+            time.sleep(3)
+            continue
+        if not job:
+            stop.wait(idle)
+            continue
+        run_one(job)
+
+
+def start():
+    if os.environ.get("SANAD_WORKER", "1") != "1":
+        return None
+    stop = threading.Event()
+    t = threading.Thread(target=loop, args=(stop,), daemon=True, name="sanad-worker")
+    t.start()
+    return t
