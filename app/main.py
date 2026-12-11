@@ -270,7 +270,9 @@ def ask_stream(sha, page):
             for delta, ptr in model.stream_answer(pg["text"], qtext, att):
                 if delta:
                     parts.append(delta)
-                    yield "data: " + json.dumps({"t": delta}, ensure_ascii=False) + "\n\n"
+                    yield "data: " + json.dumps(
+                        {"t": delta, "srv": round(time.time() - t0, 2)},
+                        ensure_ascii=False) + "\n\n"
                 pointer = ptr or pointer
         except Exception as e:
             yield "data: " + json.dumps(

@@ -148,7 +148,7 @@ function render(sha, page, p, provider, cached, lang) {
       <button class="${lang === 'en' ? '' : 'ghost'}" onclick="openPage('${sha}',${page},'en')">English</button>
     </div>
     <p class="tiny">صفحة ${page} · ${cached ? 'من الشرح المحفوظ' : 'اتشرحت دلوقتي'}</p>
-    <p>${esc(p.overview || '')}</p>
+    <p dir="${lang === 'en' ? 'ltr' : 'rtl'}" style="text-align:${lang === 'en' ? 'left' : 'right'}">${esc(p.overview || '')}</p>
   </div>
   <div dir="${lang === 'en' ? 'ltr' : 'rtl'}" style="text-align:${lang === 'en' ? 'left' : 'right'}">
   ${(p.sections || []).map(s => `<div class="card"><h2>${esc(s.heading || '')}</h2>${lines(s.body || '')}</div>`).join('')}
