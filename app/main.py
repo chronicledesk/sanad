@@ -377,7 +377,14 @@ def home():
                 mine.append((4, {"kind": "revisit", "sha": b["sha"], "page": q["page"],
                                  "text": "صفحة %d سألت عليها %d مرة، راجعها" % (q["page"], q["n"])}))
         tasks.extend(mine)
-    tasks = [t for _, t in sorted(tasks, key=lambda p: p[0])][:3]
+    picked, seen = [], set()
+    for _, t in sorted(tasks, key=lambda p: p[0]):
+        key = (t.get("sha"), t.get("page"))
+        if key in seen:
+            continue
+        seen.add(key)
+        picked.append(t)
+    tasks = picked[:3]
     for b in books:
         b["last_at"] = b["last_at"].isoformat() if hasattr(b.get("last_at"), "isoformat") else b.get("last_at")
     return jsonify({"books": books, "tasks": tasks[:3], "notes": notes})
