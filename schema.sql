@@ -93,3 +93,15 @@ CREATE TABLE IF NOT EXISTS settings (
   value      text NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- What a student actually opened. The planner may only say something a row can
+-- back: this table is how it knows he was on page 41 and has never seen 12.
+CREATE TABLE IF NOT EXISTS page_opens (
+  student_id text NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  sha        text NOT NULL,
+  page       int  NOT NULL,
+  opens      int  NOT NULL DEFAULT 1,
+  last_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (student_id, sha, page)
+);
+CREATE INDEX IF NOT EXISTS page_opens_recent ON page_opens (student_id, last_at DESC);

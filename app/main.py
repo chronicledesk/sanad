@@ -183,6 +183,9 @@ def explain(sha, page):
     if err:
         return err
     lang, ver = _lang()
+    db.x("""INSERT INTO page_opens(student_id, sha, page) VALUES (%s,%s,%s)
+            ON CONFLICT (student_id, sha, page) DO UPDATE
+            SET opens = page_opens.opens + 1, last_at = now()""", (s["id"], sha, page))
     row = db.q("SELECT payload, provider, model FROM explanations WHERE sha=%s AND page=%s "
                "AND prompt_ver=%s", (sha, page, ver), one=True)
     if row:
@@ -233,6 +236,55 @@ def ask(sha, page):
          (sha, page, s["id"], qtext, ans["answer"], ans["pointer"],
           (body.get("attachment_name") or ""), meta["provider"]))
     return jsonify(ans)
+
+
+@app.get("/api/home")
+def home():
+    """The planner. No model call, no guessing: every line is a row.
+
+    What he opened, what he has not, and at most three things to do today. When
+    there is not enough to say something true it says less.
+    """
+    s, err = need()
+    if err:
+        return err
+    books = db.q("""
+        SELECT b.sha, b.title, b.pages,
+               (SELECT count(*) FROM explanations e WHERE e.sha=b.sha AND e.prompt_ver=%s) AS explained,
+               (SELECT count(*) FROM page_opens o WHERE o.sha=b.sha AND o.student_id=%s) AS opened,
+               (SELECT max(o.page) FROM page_opens o WHERE o.sha=b.sha AND o.student_id=%s) AS last_page,
+               (SELECT max(o.last_at) FROM page_opens o WHERE o.sha=b.sha AND o.student_id=%s) AS last_at
+        FROM student_books sb JOIN books b ON b.sha = sb.sha
+        WHERE sb.student_id=%s ORDER BY sb.added_at DESC""",
+        (PROMPT_VERSION, s["id"], s["id"], s["id"], s["id"]))
+    tasks, notes = [], []
+    if books:
+        b = books[0]
+        if not b["opened"]:
+            tasks.append({"kind": "start", "sha": b["sha"], "page": 1,
+                          "text": "افتح صفحة ١ من «%s» وابدأ" % b["title"][:40]})
+            notes.append("لسه مفتحتش أي صفحة من الكتاب ده، فمش هقدر أقولك إيه اللي وراك")
+        else:
+            if b["last_page"] and b["last_page"] < b["pages"]:
+                nxt = b["last_page"] + 1
+                tasks.append({"kind": "continue", "sha": b["sha"], "page": nxt,
+                              "text": "كمّل من صفحة %d" % nxt})
+            gap = db.q("""SELECT g.page FROM generate_series(1,%s) AS g(page)
+                          LEFT JOIN page_opens o ON o.sha=%s AND o.page=g.page AND o.student_id=%s
+                          WHERE o.page IS NULL ORDER BY g.page LIMIT 1""",
+                       (b["pages"], b["sha"], s["id"]), one=True)
+            if gap:
+                tasks.append({"kind": "unopened", "sha": b["sha"], "page": gap["page"],
+                              "text": "صفحة لسه مفتحتهاش: %d" % gap["page"]})
+            q = db.q("""SELECT page, count(*) AS n FROM questions
+                        WHERE student_id=%s AND sha=%s GROUP BY page ORDER BY n DESC, page LIMIT 1""",
+                     (s["id"], b["sha"]), one=True)
+            if q:
+                tasks.append({"kind": "revisit", "sha": b["sha"], "page": q["page"],
+                              "text": "صفحة %d سألت عليها %d مرة، راجعها" % (q["page"], q["n"])})
+    for b in books:
+        b["last_at"] = b["last_at"].isoformat() if hasattr(b.get("last_at"), "isoformat") else b.get("last_at")
+    return jsonify({"books": books, "tasks": tasks[:3], "notes": notes})
 
 
 @app.get("/api/books/<sha>/pages/<int:page>/questions")

@@ -22,7 +22,7 @@ async function boot() {
   me = (await api('/api/me')).student;
   drawTop();
   if (!me) return auth();
-  books();
+  home();
 }
 
 function auth() {
@@ -80,6 +80,60 @@ async function books() {
       openBook(r.sha);
     } catch (e) { msg.textContent = e.message; }
   };
+}
+
+
+async function home() {
+  const h = await api('/api/home');
+  const tasks = (h.tasks || []).map((t, i) => `
+    <div class="pg" style="text-align:right;padding:12px 14px" onclick="openPage('${t.sha}',${t.page})">
+      <b>${i + 1}</b><span class="tiny">${esc(t.text)}</span>
+    </div>`).join('');
+  const books = (h.books || []).map(b => {
+    const pct = b.pages ? Math.round((b.opened / b.pages) * 100) : 0;
+    return `<div class="card">
+      <div class="row" style="justify-content:space-between">
+        <b>${esc(b.title)}</b>
+        <button class="ghost" onclick="openBook('${b.sha}')">افتح</button>
+      </div>
+      <div class="muted">${b.pages} صفحة · فتحت ${b.opened} · ${b.explained} صفحة مشروحة</div>
+      <div style="height:6px;background:#e9eee9;border-radius:99px;margin-top:8px">
+        <div style="height:6px;width:${pct}%;background:#0f6b60;border-radius:99px"></div>
+      </div>
+    </div>`;
+  }).join('');
+  app.innerHTML = `
+  <div class="card">
+    <h1>النهاردة</h1>
+    ${tasks ? `<div class="pages" style="grid-template-columns:1fr">${tasks}</div>`
+            : `<p class="muted">مفيش حاجة أقدر أقولها بصراحة من اللي عندي دلوقتي.</p>`}
+    ${(h.notes || []).map(n => `<p class="tiny">${esc(n)}</p>`).join('')}
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">كتبك</h2>
+    <p class="tiny">الكتاب الإنجليزي بتاعك، وكل صفحة تشرحها مرة واحدة تفضل لكل الطلبة اللي عندهم نفس الكتاب.</p>
+    <div class="row" style="margin-top:8px">
+      <input type="file" id="up">
+      <button id="upBtn">ارفع الكتاب</button>
+    </div>
+    <div class="tiny" id="upMsg" style="margin-top:6px">أقصى حجم ٦٠ ميجا، PDF فقط في النسخة دي.</div>
+  </div>
+  ${books}
+  <div class="tiny" style="text-align:center;margin:18px 0">سـند</div>`;
+  document.getElementById('upBtn').onclick = () => uploadFrom('up', 'upMsg');
+}
+
+async function uploadFrom(inputId, msgId) {
+  const f = document.getElementById(inputId).files[0];
+  if (!f) return;
+  const msg = document.getElementById(msgId);
+  msg.textContent = 'بنرفع الكتاب ونقرا صفحاته…';
+  const fd = new FormData();
+  fd.append('file', f);
+  try {
+    const r = await api('/api/books', { method: 'POST', body: fd });
+    openBook(r.sha);
+  } catch (e) { msg.textContent = e.message; }
 }
 
 async function openBook(sha) {
