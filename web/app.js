@@ -164,7 +164,7 @@ async function openBook(sha) {
     <h1>${esc(b.title)}</h1>
     <div class="muted">${b.pages} صفحة · ${done.size} صفحة مشروحة</div>
     <div class="jump">
-      <input id="jp" type="text" inputmode="numeric" placeholder="روح لصفحة رقم">
+      <input id="jp" type="text" inputmode="numeric" placeholder="صفحة رقم">
       <button class="ghost" id="jgo">روح</button>
     </div>
     <div class="pages" style="margin-top:14px">
