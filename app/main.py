@@ -343,37 +343,41 @@ def home():
         WHERE sb.student_id=%s ORDER BY sb.added_at DESC""",
         (PROMPT_VERSION, s["id"], s["id"], s["id"], s["id"]))
     tasks, notes = [], []
-    if books:
-        b = books[0]
+    # Every book gets a say, not just the newest one: a student with two uploads
+    # was getting an empty النهاردة because the first book had nothing left to say.
+    for b in books:
+        mine = []
         if not b["opened"]:
-            tasks.append({"kind": "start", "sha": b["sha"], "page": 1,
-                          "text": "افتح صفحة ١ من «%s» وابدأ" % b["title"][:40]})
+            mine.append((0, {"kind": "start", "sha": b["sha"], "page": 1,
+                             "text": "افتح صفحة ١ من «%s» وابدأ" % b["title"][:40]}))
             notes.append("لسه مفتحتش أي صفحة من الكتاب ده، فمش هقدر أقولك إيه اللي وراك")
         else:
-            if b["last_page"] and b["last_page"] < b["pages"]:
-                nxt = b["last_page"] + 1
-                tasks.append({"kind": "continue", "sha": b["sha"], "page": nxt,
-                              "text": "كمّل من صفحة %d" % nxt})
-            gap = db.q("""SELECT g.page FROM generate_series(1,%s) AS g(page)
-                          LEFT JOIN page_opens o ON o.sha=%s AND o.page=g.page AND o.student_id=%s
-                          WHERE o.page IS NULL ORDER BY g.page LIMIT 1""",
-                       (b["pages"], b["sha"], s["id"]), one=True)
-            if gap:
-                tasks.append({"kind": "unopened", "sha": b["sha"], "page": gap["page"],
-                              "text": "لسه مفتحتش صفحة %d" % gap["page"]})
             wrong = db.q("""SELECT page FROM quiz_attempts
                             WHERE student_id=%s AND sha=%s AND NOT correct
                             ORDER BY created_at DESC LIMIT 1""",
                          (s["id"], b["sha"]), one=True)
             if wrong:
-                tasks.append({"kind": "mistake", "sha": b["sha"], "page": wrong["page"],
-                              "text": "صفحة %d غلطت في سؤال عليها، راجعها" % wrong["page"]})
+                mine.append((1, {"kind": "mistake", "sha": b["sha"], "page": wrong["page"],
+                                 "text": "صفحة %d غلطت في سؤال عليها، راجعها" % wrong["page"]}))
+            if b["last_page"] and b["last_page"] < b["pages"]:
+                nxt = b["last_page"] + 1
+                mine.append((2, {"kind": "continue", "sha": b["sha"], "page": nxt,
+                                 "text": "كمّل من صفحة %d" % nxt}))
+            gap = db.q("""SELECT g.page FROM generate_series(1,%s) AS g(page)
+                          LEFT JOIN page_opens o ON o.sha=%s AND o.page=g.page AND o.student_id=%s
+                          WHERE o.page IS NULL ORDER BY g.page LIMIT 1""",
+                       (b["pages"], b["sha"], s["id"]), one=True)
+            if gap:
+                mine.append((3, {"kind": "unopened", "sha": b["sha"], "page": gap["page"],
+                                 "text": "لسه مفتحتش صفحة %d" % gap["page"]}))
             q = db.q("""SELECT page, count(*) AS n FROM questions
                         WHERE student_id=%s AND sha=%s GROUP BY page ORDER BY n DESC, page LIMIT 1""",
                      (s["id"], b["sha"]), one=True)
             if q:
-                tasks.append({"kind": "revisit", "sha": b["sha"], "page": q["page"],
-                              "text": "صفحة %d سألت عليها %d مرة، راجعها" % (q["page"], q["n"])})
+                mine.append((4, {"kind": "revisit", "sha": b["sha"], "page": q["page"],
+                                 "text": "صفحة %d سألت عليها %d مرة، راجعها" % (q["page"], q["n"])}))
+        tasks.extend(mine)
+    tasks = [t for _, t in sorted(tasks, key=lambda p: p[0])][:3]
     for b in books:
         b["last_at"] = b["last_at"].isoformat() if hasattr(b.get("last_at"), "isoformat") else b.get("last_at")
     return jsonify({"books": books, "tasks": tasks[:3], "notes": notes})
