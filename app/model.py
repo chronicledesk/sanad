@@ -214,6 +214,7 @@ def _groq(prompt, stream, timeout=120):
             "temperature": 0.35, "max_tokens": 900, "stream": bool(stream)}
     req = urllib.request.Request(GROQ_URL, data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json",
+                                          "User-Agent": "sanad/1.0",
                                           "Authorization": "Bearer " + key},
                                  method="POST")
     try:
