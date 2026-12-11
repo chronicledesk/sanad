@@ -85,3 +85,11 @@ CREATE TABLE IF NOT EXISTS questions (
   provider    text NOT NULL DEFAULT '',
   created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- One row per secret the app needs at run time. A provider key lives here so it
+-- can be rotated without a redeploy, and so nothing secret sits in the repo.
+CREATE TABLE IF NOT EXISTS settings (
+  key        text PRIMARY KEY,
+  value      text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

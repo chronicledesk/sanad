@@ -194,8 +194,20 @@ def clean_pointer(answer, pointer):
     return ptr[:160]
 
 
-def _groq(prompt, stream, timeout=120):
+def _groq_key():
     key = (os.environ.get("GROQ_API_KEY") or "").strip()
+    if key:
+        return key
+    try:
+        import db
+        row = db.q("SELECT value FROM settings WHERE key='groq_api_key'", one=True)
+        return (row["value"] or "").strip() if row else ""
+    except Exception:
+        return ""
+
+
+def _groq(prompt, stream, timeout=120):
+    key = _groq_key()
     if not key:
         raise ModelError("no GROQ_API_KEY")
     body = {"model": GROQ_MODEL, "messages": [{"role": "user", "content": prompt}],
