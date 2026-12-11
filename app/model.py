@@ -213,9 +213,49 @@ def grade_answer(question, model_answer, student_answer):
             "provider": meta["provider"]}
 
 
+def _groq_json(prompt, timeout=120):
+    """The same JSON answer from Groq, for when Gemini is having a bad morning.
+
+    Gemini's free tier answers 503 "high demand" in bursts, and a student staring
+    at a page that never explains itself does not care whose quota ran out. Groq
+    is the other free key this platform already holds.
+    """
+    key = _groq_key()
+    if not key:
+        raise ModelError("no groq key")
+    body = {"model": GROQ_MODEL, "temperature": 0.3,
+            "response_format": {"type": "json_object"},
+            "messages": [{"role": "user", "content": prompt}]}
+    req = urllib.request.Request(
+        GROQ_URL, data=json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                 "User-Agent": "sanad/1.0"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        raise ModelError("groq HTTP %s: %s" % (e.code, e.read().decode()[:160])) from None
+    except Exception as e:
+        raise ModelError("groq " + str(e)[:160]) from None
+    txt = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    try:
+        out = json.loads(txt)
+    except Exception:
+        raise ModelError("groq not json: " + txt[:160]) from None
+    for d in ("\u2014", "\u2013"):
+        out = json.loads(json.dumps(out, ensure_ascii=False).replace(d, "\u060c "))
+    return out, {"provider": "groq", "model": GROQ_MODEL}
+
+
 def explain_page(title, page, text, lang="ar"):
     tpl = PROMPT_EN if lang == "en" else PROMPT
-    return call(tpl.format(title=title or "", page=page, text=(text or "")[:6000]))
+    prompt = tpl.format(title=title or "", page=page, text=(text or "")[:6000])
+    try:
+        return call(prompt)
+    except ModelError as e:
+        if "503" not in str(e) and "UNAVAILABLE" not in str(e):
+            raise
+        return _groq_json(prompt)
 
 
 ASK = """أنت مدرّس علاج طبيعي مصري بترد على سؤال طالب عن صفحة في كتابه.
