@@ -317,9 +317,35 @@ def ask_stream(sha, page):
     att_name = (body.get("attachment_name") or "")[:120]
     sid = s["id"]
     t0 = time.time()
+    q_norm = None if att else model.normalise_question(qtext)
+    hit = None
+    if q_norm:
+        hit = db.q("""SELECT answer, pointer, provider FROM answer_cache
+                      WHERE sha=%s AND page=%s AND prompt_ver=%s AND q_norm=%s""",
+                   (sha, page, PROMPT_VERSION, q_norm), one=True)
 
     def gen():
         parts, pointer, used = [], "", ""
+        if hit:
+            db.x("""UPDATE answer_cache SET hits=hits+1
+                    WHERE sha=%s AND page=%s AND prompt_ver=%s AND q_norm=%s""",
+                 (sha, page, PROMPT_VERSION, q_norm))
+            text = hit["answer"]
+            for i in range(0, len(text), 60):
+                yield "data: " + json.dumps({"t": text[i:i + 60], "p": "cache"},
+                                            ensure_ascii=False) + "\n\n"
+            pointer = hit["pointer"]
+            try:
+                db.x("""INSERT INTO questions(sha,page,student_id,question,answer,pointer,attachment,provider)
+                        VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+                     (sha, page, sid, qtext, text, pointer, att_name, "cache"))
+            except Exception:
+                pass
+            yield "data: " + json.dumps({"done": True, "pointer": pointer,
+                                         "seconds": round(time.time() - t0, 3),
+                                         "chars": len(text), "provider": "cache",
+                                         "cached": True}, ensure_ascii=False) + "\n\n"
+            return
         try:
             for delta, ptr, who in model.stream_answer(pg["text"], qtext, att,
                                                       provider=body.get("provider") or "auto"):
@@ -342,6 +368,13 @@ def ask_stream(sha, page):
                  (sha, page, sid, qtext, answer, pointer, att_name, "gemini"))
         except Exception:
             pass
+        if q_norm and answer:
+            try:
+                db.x("""INSERT INTO answer_cache(sha,page,prompt_ver,q_norm,answer,pointer,provider)
+                        VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                     (sha, page, PROMPT_VERSION, q_norm, answer, pointer, used or "model"))
+            except Exception:
+                pass
         yield "data: " + json.dumps({"done": True, "pointer": pointer,
                                      "seconds": round(time.time() - t0, 1),
                                      "chars": len(answer), "provider": used},

@@ -328,3 +328,18 @@ def stream_answer(text, question, attachment_text=None, provider="auto"):
                 return
             continue
     raise ModelError(str(last)[:200])
+
+
+def normalise_question(q):
+    """Exact-match key for the answer cache: letters and digits only, no case.
+
+    Two questions that differ in any letter are different questions, on purpose.
+    Anything looser starts handing one student's question to another.
+    """
+    import re
+    s = (q or "").strip().lower()
+    for a, b in (("\u0640", ""), ("\u0623", "\u0627"), ("\u0625", "\u0627"),
+                 ("\u0622", "\u0627"), ("\u0649", "\u064a"), ("\u0629", "\u0647")):
+        s = s.replace(a, b)
+    s = re.sub(r"[^\w\u0600-\u06ff]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()[:400]

@@ -105,3 +105,20 @@ CREATE TABLE IF NOT EXISTS page_opens (
   PRIMARY KEY (student_id, sha, page)
 );
 CREATE INDEX IF NOT EXISTS page_opens_recent ON page_opens (student_id, last_at DESC);
+
+-- Answers to questions that carried no attachment, keyed only by the book, the
+-- page, the prompt version and the normalised question text. Nothing personal is
+-- in the key, so a hit can only ever be the same question about the same page.
+-- A question that arrived with a file is never written here.
+CREATE TABLE IF NOT EXISTS answer_cache (
+  sha        text NOT NULL,
+  page       int  NOT NULL,
+  prompt_ver text NOT NULL,
+  q_norm     text NOT NULL,
+  answer     text NOT NULL,
+  pointer    text NOT NULL DEFAULT '',
+  provider   text NOT NULL DEFAULT '',
+  hits       int  NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (sha, page, prompt_ver, q_norm)
+);
