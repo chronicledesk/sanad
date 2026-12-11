@@ -11,7 +11,7 @@ import os
 import secrets
 import time
 
-from flask import Flask, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 
 import db
 import model
@@ -159,8 +159,20 @@ def book(sha):
     explained = [r["page"] for r in db.q(
         "SELECT page FROM explanations WHERE sha=%s AND prompt_ver=%s ORDER BY page",
         (sha, PROMPT_VERSION))]
+    explained_en = [r["page"] for r in db.q(
+        "SELECT page FROM explanations WHERE sha=%s AND prompt_ver=%s ORDER BY page",
+        (sha, model.PROMPT_VERSION_EN))]
     b["explained"] = explained
+    b["explained_en"] = explained_en
     return jsonify(b)
+
+
+def _lang():
+    raw = request.args.get("lang")
+    if not raw:
+        raw = (request.get_json(force=True, silent=True) or {}).get("lang")
+    lang = (raw or "ar").strip().lower()
+    return ("en", model.PROMPT_VERSION_EN) if lang.startswith("en") else ("ar", PROMPT_VERSION)
 
 
 @app.post("/api/books/<sha>/pages/<int:page>/explain")
@@ -168,19 +180,21 @@ def explain(sha, page):
     s, err = need()
     if err:
         return err
+    lang, ver = _lang()
     row = db.q("SELECT payload, provider, model FROM explanations WHERE sha=%s AND page=%s "
-               "AND prompt_ver=%s", (sha, page, PROMPT_VERSION), one=True)
+               "AND prompt_ver=%s", (sha, page, ver), one=True)
     if row:
         db.x("UPDATE explanations SET hits=hits+1 WHERE sha=%s AND page=%s AND prompt_ver=%s",
-             (sha, page, PROMPT_VERSION))
+             (sha, page, ver))
         return jsonify({"ready": True, "payload": row["payload"], "cached": True,
-                        "provider": row["provider"]})
+                        "provider": row["provider"], "lang": lang})
     job = db.q("SELECT id, state FROM jobs WHERE sha=%s AND page=%s AND prompt_ver=%s "
-               "AND state IN ('queued','running')", (sha, page, PROMPT_VERSION), one=True)
+               "AND state IN ('queued','running')", (sha, page, ver), one=True)
     if not job:
         job = db.q("INSERT INTO jobs(kind,sha,page,prompt_ver) VALUES('explain',%s,%s,%s) "
-                   "RETURNING id, state", (sha, page, PROMPT_VERSION), one=True)
-    return jsonify({"ready": False, "job_id": job["id"], "state": job["state"]}), 202
+                   "RETURNING id, state", (sha, page, ver), one=True)
+    return jsonify({"ready": False, "job_id": job["id"], "state": job["state"],
+                    "lang": lang}), 202
 
 
 @app.get("/api/jobs/<int:job_id>")
@@ -217,6 +231,67 @@ def ask(sha, page):
          (sha, page, s["id"], qtext, ans["answer"], ans["pointer"],
           (body.get("attachment_name") or ""), meta["provider"]))
     return jsonify(ans)
+
+
+@app.get("/api/books/<sha>/pages/<int:page>/questions")
+def page_questions(sha, page):
+    s, err = need()
+    if err:
+        return err
+    rows = db.q("""SELECT id, question, answer, pointer, attachment, created_at
+                   FROM questions WHERE sha=%s AND page=%s AND student_id=%s
+                   ORDER BY id DESC LIMIT 20""", (sha, page, s["id"]))
+    for r in rows:
+        if hasattr(r["created_at"], "isoformat"):
+            r["created_at"] = r["created_at"].isoformat()
+    return jsonify({"questions": rows})
+
+
+@app.post("/api/books/<sha>/pages/<int:page>/ask/stream")
+def ask_stream(sha, page):
+    s, err = need()
+    if err:
+        return err
+    body = request.get_json(force=True, silent=True) or {}
+    qtext = (body.get("q") or "").strip()
+    if len(qtext) < 3:
+        return jsonify({"error": "اكتب سؤالك"}), 400
+    pg = db.q("SELECT text FROM pages WHERE sha=%s AND page=%s", (sha, page), one=True)
+    if not pg:
+        return jsonify({"error": "not found"}), 404
+    att = (body.get("attachment_text") or "").strip() or None
+    att_name = (body.get("attachment_name") or "")[:120]
+    sid = s["id"]
+    t0 = time.time()
+
+    def gen():
+        parts, pointer = [], ""
+        try:
+            for delta, ptr in model.stream_answer(pg["text"], qtext, att):
+                if delta:
+                    parts.append(delta)
+                    yield "data: " + json.dumps({"t": delta}, ensure_ascii=False) + "\n\n"
+                pointer = ptr or pointer
+        except Exception as e:
+            yield "data: " + json.dumps(
+                {"error": "الموديل مش متاح دلوقتي، جرّب تاني بعد شوية",
+                 "reason": str(e)[:160]}, ensure_ascii=False) + "\n\n"
+            return
+        answer = "".join(parts).strip()
+        try:
+            db.x("""INSERT INTO questions(sha,page,student_id,question,answer,pointer,attachment,provider)
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+                 (sha, page, sid, qtext, answer, pointer, att_name, "gemini"))
+        except Exception:
+            pass
+        yield "data: " + json.dumps({"done": True, "pointer": pointer,
+                                     "seconds": round(time.time() - t0, 1),
+                                     "chars": len(answer)}, ensure_ascii=False) + "\n\n"
+
+    resp = Response(stream_with_context(gen()), mimetype="text/event-stream")
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["X-Accel-Buffering"] = "no"
+    return resp
 
 
 @app.post("/api/attach")

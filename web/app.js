@@ -85,6 +85,7 @@ async function books() {
 async function openBook(sha) {
   const b = await api('/api/books/' + sha);
   const done = new Set(b.explained);
+  const doneEn = new Set(b.explained_en || []);
   app.innerHTML = `
   <button class="ghost" onclick="books()">→ كتبك</button>
   <div class="card" style="margin-top:12px">
@@ -92,19 +93,20 @@ async function openBook(sha) {
     <div class="muted">${b.pages} صفحة · ${done.size} صفحة مشروحة</div>
     <div class="pages" style="margin-top:14px">
       ${Array.from({ length: b.pages }, (_, i) => i + 1).map(p => `
-        <div class="pg ${done.has(p) ? 'on' : ''}" onclick="openPage('${sha}',${p})">
-          <b>${p}</b><span class="tiny">${done.has(p) ? 'مشروحة' : 'لسه'}</span>
+        <div class="pg ${done.has(p) ? 'on' : (doneEn.has(p) ? 'on' : '')}" onclick="openPage('${sha}',${p})">
+          <b>${p}</b><span class="tiny">${done.has(p) ? 'مشروحة' : (doneEn.has(p) ? 'مشروحة EN' : 'لسه')}</span>
         </div>`).join('')}
     </div>
   </div>`;
 }
 
-async function openPage(sha, page) {
+async function openPage(sha, page, lang) {
+  lang = lang || 'ar';
   app.innerHTML = `<button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
     <div class="card" style="margin-top:12px"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
     <div class="tiny" id="st" style="margin-top:8px"></div></div>`;
   try {
-    let r = await post(`/api/books/${sha}/pages/${page}/explain`, {});
+    let r = await post(`/api/books/${sha}/pages/${page}/explain`, { lang });
     if (!r.ready) {
       const t0 = Date.now();
       while (!r.ready) {
@@ -114,19 +116,20 @@ async function openPage(sha, page) {
         const st = document.getElementById('st');
         if (st) st.textContent = `بيتكتب أول مرة، بياخد حوالي دقيقة (${s} ثانية)`;
         if (j.state === 'done') {
-          r = await post(`/api/books/${sha}/pages/${page}/explain`, {});
+          r = await post(`/api/books/${sha}/pages/${page}/explain`, { lang });
         } else if (j.state === 'failed') {
           throw new Error('الشرح فشل، جرّب تاني');
         }
       }
     }
-    render(sha, page, r.payload, r.provider, r.cached);
+    render(sha, page, r.payload, r.provider, r.cached, lang);
   } catch (e) {
     app.innerHTML = `<div class="card"><div class="row">${esc(e.message)}</div></div>`;
   }
 }
 
-function render(sha, page, p, provider, cached) {
+function render(sha, page, p, provider, cached, lang) {
+  lang = lang || 'ar';
   const terms = (p.terms || []).map(t => `<span class="chip">${esc(t.ar)} = ${esc(t.en)}</span>`).join(' ');
   const quiz = (p.quiz || []).map((q, i) => `
     <div class="sec"><div class="row" style="justify-content:space-between">
@@ -139,6 +142,10 @@ function render(sha, page, p, provider, cached) {
     <div class="row" style="justify-content:space-between">
       <h1 style="margin:0">${esc(p.title || 'صفحة ' + page)}</h1>
       <span class="chip">${esc(provider || '')}</span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="${lang === 'ar' ? '' : 'ghost'}" onclick="openPage('${sha}',${page},'ar')">عربي</button>
+      <button class="${lang === 'en' ? '' : 'ghost'}" onclick="openPage('${sha}',${page},'en')">English</button>
     </div>
     <p class="tiny">صفحة ${page} · ${cached ? 'من الشرح المحفوظ' : 'اتشرحت دلوقتي'}</p>
     <p>${esc(p.overview || '')}</p>
@@ -179,19 +186,77 @@ function render(sha, page, p, provider, cached) {
     const q = document.getElementById('q').value.trim();
     if (q.length < 3) return;
     const hint = document.getElementById('qhint');
-    hint.textContent = 'بيفكر…';
+    const thread = document.getElementById('thread');
+    const box = document.createElement('div');
+    box.innerHTML = `<div class="ask-q">${esc(q)}</div>
+      <div class="ask-a"><span class="ans"></span><span class="cur">▌</span>
+      <div class="tiny from"></div></div>`;
+    thread.prepend(box);
+    const ansEl = box.querySelector('.ans');
+    const curEl = box.querySelector('.cur');
+    const fromEl = box.querySelector('.from');
+    document.getElementById('q').value = '';
+    hint.textContent = 'بيجاوب دلوقتي…';
+    const t0 = performance.now();
     try {
-      const r = await post(`/api/books/${sha}/pages/${page}/ask`,
-        { q, attachment_text: attText, attachment_name: attName });
-      document.getElementById('thread').innerHTML +=
-        `<div class="ask-q">${esc(q)}</div><div class="ask-a">${lines(r.answer)}` +
-        (r.pointer ? `<div class="tiny">من: ${esc(r.pointer)}</div>` : '') + `</div>`;
-      document.getElementById('q').value = '';
-      hint.textContent = '';
-    } catch (e) { hint.textContent = e.message; }
+      const res = await fetch(`/api/books/${sha}/pages/${page}/ask/stream`, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ q, attachment_text: attText, attachment_name: attName })
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => null);
+        throw new Error((d && d.error) || ('خطأ ' + res.status));
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '', text = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, i).trim();
+          buf = buf.slice(i + 2);
+          if (!chunk.startsWith('data:')) continue;
+          const d = JSON.parse(chunk.slice(5).trim());
+          if (d.error) throw new Error(d.error);
+          if (d.t) {
+            text += d.t;
+            ansEl.innerHTML = lines(text);
+            hint.textContent = 'بيجاوب… ' + Math.round((performance.now() - t0) / 1000) + ' ثانية';
+          }
+          if (d.done) {
+            curEl.textContent = '';
+            if (d.pointer) fromEl.textContent = 'من: ' + d.pointer;
+            hint.textContent = 'خلص في ' + d.seconds + ' ثانية';
+          }
+        }
+      }
+    } catch (e) {
+      curEl.textContent = '';
+      hint.textContent = e.message;
+    }
   };
   document.getElementById('sendQ').onclick = send;
   document.getElementById('q').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+  loadHistory(sha, page);
+}
+
+async function loadHistory(sha, page) {
+  try {
+    const r = await api(`/api/books/${sha}/pages/${page}/questions`);
+    const list = (r.questions || []).slice().reverse();
+    if (!list.length) return;
+    const thread = document.getElementById('thread');
+    if (!thread) return;
+    thread.innerHTML = list.map(q =>
+      `<div class="ask-q">${esc(q.question)}</div><div class="ask-a">${lines(q.answer)}` +
+      (q.pointer ? `<div class="tiny">من: ${esc(q.pointer)}</div>` : '') +
+      `<div class="tiny">${esc((q.created_at || '').slice(0, 16).replace('T', ' '))}</div></div>`
+    ).join('');
+  } catch (e) { /* history is a nicety, never blocks the page */ }
 }
 
 boot();
