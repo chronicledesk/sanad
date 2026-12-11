@@ -80,7 +80,8 @@ def signup():
     tok = secrets.token_urlsafe(32)
     db.x("INSERT INTO sessions(token,student_id) VALUES(%s,%s)", (tok, sid))
     r = jsonify({"student": {"id": sid, "email": email, "name": name}})
-    r.set_cookie("sanad", tok, httponly=True, samesite="Lax", max_age=2592000)
+    r.set_cookie("sanad", tok, httponly=True, samesite="Lax", secure=True,
+                 max_age=2592000)
     return r
 
 
@@ -94,7 +95,8 @@ def login():
     tok = secrets.token_urlsafe(32)
     db.x("INSERT INTO sessions(token,student_id) VALUES(%s,%s)", (tok, s["id"]))
     r = jsonify({"student": {"id": s["id"], "email": s["email"], "name": s["name"]}})
-    r.set_cookie("sanad", tok, httponly=True, samesite="Lax", max_age=2592000)
+    r.set_cookie("sanad", tok, httponly=True, samesite="Lax", secure=True,
+                 max_age=2592000)
     return r
 
 
