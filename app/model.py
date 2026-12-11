@@ -309,14 +309,14 @@ def stream_answer(text, question, attachment_text=None, provider="auto"):
                 if end > sent:
                     delta = buf[sent:end]
                     sent = end
-                    yield delta.replace("\u2014", "، ").replace("\u2013", "، "), pointer, who
+                    yield _clean(delta), pointer, who
                 if idx >= 0:
                     rest = buf[idx + 8:].strip()
                     pointer = rest.splitlines()[0].strip() if rest else ""
             idx = buf.find("POINTER:")
             tail = buf[sent:idx] if idx >= 0 else buf[sent:]
             if tail:
-                yield tail.replace("\u2014", "، ").replace("\u2013", "، "), pointer, who
+                yield _clean(tail), pointer, who
             if not buf.strip():
                 raise ModelError(who + " returned nothing")
             yield "", clean_pointer(buf, pointer), who
@@ -330,6 +330,14 @@ def stream_answer(text, question, attachment_text=None, provider="auto"):
     raise ModelError(str(last)[:200])
 
 
+def _clean(t):
+    """Streamed answer text: no dashes, no stray angle brackets the model adds
+    around its own answer. Both are invisible noise to a student, and both would
+    otherwise get frozen into the answer cache."""
+    return (t.replace("\u2014", "\u060c ").replace("\u2013", "\u060c ")
+             .replace("<", "").replace(">", ""))
+
+
 def normalise_question(q):
     """Exact-match key for the answer cache: letters and digits only, no case.
 
@@ -341,5 +349,7 @@ def normalise_question(q):
     for a, b in (("\u0640", ""), ("\u0623", "\u0627"), ("\u0625", "\u0627"),
                  ("\u0622", "\u0627"), ("\u0649", "\u064a"), ("\u0629", "\u0647")):
         s = s.replace(a, b)
+    for ch in "\u061f\u060c\u061b\u066b\u066c\u06d4\u066a\u00ab\u00bb\u060d\u0611\u0612\u0613":
+        s = s.replace(ch, " ")
     s = re.sub(r"[^\w\u0600-\u06ff]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()[:400]
