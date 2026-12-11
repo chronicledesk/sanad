@@ -200,7 +200,9 @@ async function openPage(sha, page, lang) {
         if (j.state === 'done') {
           r = await post(`/api/books/${sha}/pages/${page}/explain`, { lang });
         } else if (j.state === 'failed') {
-          throw new Error('الشرح فشل، جرّب تاني');
+          throw new Error(j.error && j.error.indexOf('unreadable') === 0
+            ? 'الصفحة دي مش مقروءة: مفيش نص فيها ولا صورة واضحة. جرّب تصورها تاني بإضاءة أحسن، أو ارفع نسخة أوضح من الكتاب.'
+            : 'الشرح فشل، جرّب تاني');
         }
       }
     }

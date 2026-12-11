@@ -11,6 +11,7 @@ import traceback
 
 import db
 import model
+import ocr
 
 
 def claim():
@@ -53,7 +54,10 @@ def run_one(job):
                     (job["sha"], job["page"]), one=True)
         if not book or not page:
             return finish(job, "failed", "book or page missing")
-        payload, meta = model.explain_page(book["title"], job["page"], page["text"],
+        text = ocr.ensure(job["sha"], job["page"], page["text"])
+        if not text:
+            return finish(job, "failed", "unreadable")
+        payload, meta = model.explain_page(book["title"], job["page"], text,
                                           lang=model.lang_of(job["prompt_ver"]))
         db.x("""INSERT INTO explanations(sha, page, prompt_ver, payload, provider, model)
                 VALUES (%s,%s,%s,%s,%s,%s)

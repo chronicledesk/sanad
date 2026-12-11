@@ -5,6 +5,7 @@ English and needs it explained the way a good Egyptian teaching assistant
 would say it out loud. Term in Arabic, Latin form beside it, and every point
 carries why it matters clinically.
 """
+import base64
 import json
 import os
 import urllib.error
@@ -121,6 +122,51 @@ def call(prompt, thinking=None, timeout=180):
     for d in ("\u2014", "\u2013"):
         out = json.loads(json.dumps(out, ensure_ascii=False).replace(d, "، "))
     return out, {"provider": "gemini", "model": MODEL}
+
+
+OCR_PROMPT = (
+    "Transcribe every word on this textbook page exactly as printed, in reading "
+    "order, keeping headings, lists and the English terms. Output plain text only: "
+    "no commentary, no translation, no summary. If the page has no readable text "
+    "at all, output exactly: NONE"
+)
+
+
+def transcribe_page_image(png):
+    """Read the words off a photographed or scanned page.
+
+    A phone photo of a printed page has no text layer, so the PDF reader returns
+    nothing for it. The same model that explains a page can read one, so a page
+    with no text layer gets transcribed once and stored like any other page text.
+    Returns "" when the image has nothing readable.
+    """
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        raise ModelError("no GEMINI_API_KEY")
+    body = {
+        "contents": [{"role": "user", "parts": [
+            {"inline_data": {"mime_type": "image/png",
+                             "data": base64.b64encode(png).decode()}},
+            {"text": OCR_PROMPT}]}],
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 4000},
+    }
+    req = urllib.request.Request(API % (MODEL, key), data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            data = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        raise ModelError("HTTP %s: %s" % (e.code, e.read().decode()[:200])) from None
+    except Exception as e:
+        raise ModelError(str(e)[:200]) from None
+    txt = ""
+    for cand in data.get("candidates") or []:
+        for part in (cand.get("content") or {}).get("parts") or []:
+            txt += part.get("text") or ""
+    txt = txt.strip()
+    if not txt or txt.upper().startswith("NONE"):
+        return ""
+    return txt
 
 
 def explain_page(title, page, text, lang="ar"):

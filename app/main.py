@@ -15,6 +15,7 @@ from flask import Flask, Response, g, jsonify, request, send_from_directory, str
 
 import db
 import model
+import ocr
 import worker
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -271,9 +272,16 @@ def ask(sha, page):
     pg = db.q("SELECT text FROM pages WHERE sha=%s AND page=%s", (sha, page), one=True)
     if not pg:
         return jsonify({"error": "not found"}), 404
+    try:
+        page_text = ocr.ensure(sha, page, pg["text"])
+    except Exception:
+        page_text = (pg["text"] or "").strip()
+    if len(page_text) < 40:
+        return jsonify({"error": "الصفحة دي مش مقروءة: مفيش نص فيها ولا صورة واضحة. "
+                                 "جرّب تصورها تاني بإضاءة أحسن أو ترفع نسخة أوضح."}), 422
     att = (body.get("attachment_text") or "").strip() or None
     try:
-        ans, meta = model.answer_question(pg["text"], qtext, att)
+        ans, meta = model.answer_question(page_text, qtext, att)
     except Exception as e:
         return jsonify({"error": "الموديل مش متاح دلوقتي، جرّب تاني بعد شوية",
                         "reason": str(e)[:200]}), 503
@@ -359,6 +367,13 @@ def ask_stream(sha, page):
     pg = db.q("SELECT text FROM pages WHERE sha=%s AND page=%s", (sha, page), one=True)
     if not pg:
         return jsonify({"error": "not found"}), 404
+    try:
+        page_text = ocr.ensure(sha, page, pg["text"])
+    except Exception:
+        page_text = (pg["text"] or "").strip()
+    if len(page_text) < 40:
+        return jsonify({"error": "الصفحة دي مش مقروءة: مفيش نص فيها ولا صورة واضحة. "
+                                 "جرّب تصورها تاني بإضاءة أحسن أو ترفع نسخة أوضح."}), 422
     att = (body.get("attachment_text") or "").strip() or None
     att_name = (body.get("attachment_name") or "")[:120]
     sid = s["id"]
@@ -393,7 +408,7 @@ def ask_stream(sha, page):
                                          "cached": True}, ensure_ascii=False) + "\n\n"
             return
         try:
-            for delta, ptr, who in model.stream_answer(pg["text"], qtext, att,
+            for delta, ptr, who in model.stream_answer(page_text, qtext, att,
                                                       provider=body.get("provider") or "auto"):
                 if delta:
                     parts.append(delta)
