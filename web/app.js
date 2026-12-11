@@ -10,6 +10,13 @@ const api = async (p, o = {}) => {
 };
 const post = (p, b) => api(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const when = (iso) => {
+  if (!iso) return '';
+  const t = /[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z';
+  const d = new Date(t);
+  if (isNaN(d)) return '';
+  return d.toLocaleString('ar-EG', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+};
 const lines = (s) => esc(s).split('\n').map(l => l.trim()).filter(Boolean).map(l => `<p>${l}</p>`).join('');
 
 function drawTop() {
@@ -56,7 +63,8 @@ async function books() {
     <h1>كتبك</h1>
     <p class="muted">الكتاب الإنجليزي بتاعك، وكل صفحة تشرحها مرة واحدة تفضل لكل الطلبة اللي عندهم نفس الكتاب.</p>
     <div class="row" style="margin-top:12px">
-      <input type="file" id="f" accept="application/pdf">
+      <span class="fil"><input type="file" id="f" accept="application/pdf">
+        <label for="f">اختار ملف PDF</label><span class="fname" id="fName"></span></span>
       <button id="send">ارفع الكتاب</button>
     </div>
     <div class="tiny" id="upMsg" style="margin-top:8px">أقصى حجم ٦٠ ميجا، PDF فقط في النسخة دي.</div>
@@ -68,6 +76,10 @@ async function books() {
         <button class="ghost" onclick="openBook('${b.sha}')">افتح</button>
       </div>`).join('') : '<p class="muted">لسه مفيش كتب. ارفع أول كتاب.</p>'}
   </div>`;
+  document.getElementById('f').onchange = (ev) => {
+    const f = ev.target.files[0];
+    document.getElementById('fName').textContent = f ? f.name : '';
+  };
   document.getElementById('send').onclick = async () => {
     const f = document.getElementById('f').files[0];
     if (!f) return;
@@ -114,14 +126,19 @@ async function home() {
     <h2 style="margin-top:0">كتبك</h2>
     <p class="tiny">الكتاب الإنجليزي بتاعك، وكل صفحة تشرحها مرة واحدة تفضل لكل الطلبة اللي عندهم نفس الكتاب.</p>
     <div class="row" style="margin-top:8px">
-      <input type="file" id="up">
+      <span class="fil"><input type="file" id="upFile" accept="application/pdf">
+        <label for="upFile">اختار ملف PDF</label><span class="fname" id="upName"></span></span>
       <button id="upBtn">ارفع الكتاب</button>
     </div>
     <div class="tiny" id="upMsg" style="margin-top:6px">أقصى حجم ٦٠ ميجا، PDF فقط في النسخة دي.</div>
   </div>
   ${books}
   <div class="tiny" style="text-align:center;margin:18px 0">سـند</div>`;
-  document.getElementById('upBtn').onclick = () => uploadFrom('up', 'upMsg');
+  document.getElementById('upBtn').onclick = () => uploadFrom('upFile', 'upMsg');
+  document.getElementById('upFile').onchange = (ev) => {
+    const f = ev.target.files[0];
+    document.getElementById('upName').textContent = f ? f.name : '';
+  };
 }
 
 async function uploadFrom(inputId, msgId) {
@@ -146,6 +163,10 @@ async function openBook(sha) {
   <div class="card" style="margin-top:12px">
     <h1>${esc(b.title)}</h1>
     <div class="muted">${b.pages} صفحة · ${done.size} صفحة مشروحة</div>
+    <div class="jump">
+      <input id="jp" type="text" inputmode="numeric" placeholder="روح لصفحة رقم">
+      <button class="ghost" id="jgo">روح</button>
+    </div>
     <div class="pages" style="margin-top:14px">
       ${Array.from({ length: b.pages }, (_, i) => i + 1).map(p => `
         <div class="pg ${done.has(p) ? 'on' : (doneEn.has(p) ? 'on' : '')}" onclick="openPage('${sha}',${p})">
@@ -153,6 +174,12 @@ async function openBook(sha) {
         </div>`).join('')}
     </div>
   </div>`;
+  const go = () => {
+    const n = parseInt((document.getElementById('jp').value || '').replace(/[^0-9]/g, ''), 10);
+    if (n >= 1 && n <= b.pages) openPage(sha, n);
+  };
+  document.getElementById('jgo').onclick = go;
+  document.getElementById('jp').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
 
 async function openPage(sha, page, lang) {
@@ -220,7 +247,8 @@ function render(sha, page, p, provider, cached, lang) {
       <button id="sendQ">اسأل</button>
     </div>
     <div class="row" style="margin-top:8px">
-      <input type="file" id="att">
+      <span class="fil"><input type="file" id="att">
+        <label for="att">ارفق ملف</label><span class="fname" id="attName"></span></span>
       <span class="tiny">أقصى ٢٥ ميجا، وأول ٨ صفحات من الملف</span>
     </div>
     <div class="tiny" id="qhint" style="margin-top:6px"></div>
@@ -232,6 +260,7 @@ function render(sha, page, p, provider, cached, lang) {
     if (!f) return;
     const hint = document.getElementById('qhint');
     hint.textContent = 'بنقرا الملف…';
+    document.getElementById('attName').textContent = f.name;
     const fd = new FormData(); fd.append('file', f);
     try {
       const r = await api('/api/attach', { method: 'POST', body: fd });
@@ -312,7 +341,7 @@ async function loadHistory(sha, page) {
     thread.innerHTML = list.map(q =>
       `<div class="ask-q">${esc(q.question)}</div><div class="ask-a">${lines(q.answer)}` +
       (q.pointer ? `<div class="tiny">من: ${esc(q.pointer)}</div>` : '') +
-      `<div class="tiny">${esc((q.created_at || '').slice(0, 16).replace('T', ' '))}</div></div>`
+      `<div class="tiny">${esc(when(q.created_at))}</div></div>`
     ).join('');
   } catch (e) { /* history is a nicety, never blocks the page */ }
 }
