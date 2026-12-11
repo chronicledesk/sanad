@@ -150,11 +150,13 @@ function render(sha, page, p, provider, cached, lang) {
     <p class="tiny">صفحة ${page} · ${cached ? 'من الشرح المحفوظ' : 'اتشرحت دلوقتي'}</p>
     <p>${esc(p.overview || '')}</p>
   </div>
+  <div dir="${lang === 'en' ? 'ltr' : 'rtl'}" style="text-align:${lang === 'en' ? 'left' : 'right'}">
   ${(p.sections || []).map(s => `<div class="card"><h2>${esc(s.heading || '')}</h2>${lines(s.body || '')}</div>`).join('')}
-  ${(p.key_points || []).length ? `<div class="card"><h2>أهم النقط</h2><ul>${p.key_points.map(k => `<li>${esc(k)}</li>`).join('')}</ul></div>` : ''}
-  ${terms ? `<div class="card"><h2>المصطلحات</h2><div class="row">${terms}</div></div>` : ''}
-  ${quiz ? `<div class="card"><h2>اختبر نفسك</h2>${quiz}</div>` : ''}
+  ${(p.key_points || []).length ? `<div class="card"><h2>${lang === 'en' ? 'Key points' : 'أهم النقط'}</h2><ul>${p.key_points.map(k => `<li>${esc(k)}</li>`).join('')}</ul></div>` : ''}
+  ${terms ? `<div class="card"><h2>${lang === 'en' ? 'Terms' : 'المصطلحات'}</h2><div class="row">${terms}</div></div>` : ''}
+  ${quiz ? `<div class="card"><h2>${lang === 'en' ? 'Test yourself' : 'اختبر نفسك'}</h2>${quiz}</div>` : ''}
   ${p.closing ? `<div class="card"><p>${esc(p.closing)}</p></div>` : ''}
+  </div>
   <div class="card">
     <h2 style="margin-top:0">اسأل عن الصفحة</h2>
     <p class="tiny">اكتب سؤالك، ولو محتاج ارفق ملف (PDF أو Word أو PowerPoint) والرد يبقى من الصفحة ومن الملف.</p>
