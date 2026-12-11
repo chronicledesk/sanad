@@ -42,6 +42,22 @@ def render(sha, page, dpi=150):
         pdf.close()
 
 
+def looks_blank(png):
+    """True when the page image is one flat colour, so no model call can help.
+
+    A white scan of nothing is not a page the model should be asked to read: it
+    would either say NONE after a slow call or, worse, start describing what such
+    a page usually contains. Measured on a subsample so it costs nothing.
+    """
+    pix = fitz.Pixmap(png)
+    data = pix.samples
+    if not data:
+        return True
+    step = max(1, len(data) // 4000)
+    sample = data[::step]
+    return (max(sample) - min(sample)) < 12
+
+
 def ensure(sha, page, current):
     """Return readable text for a page, transcribing its image if it has none.
 
@@ -54,6 +70,8 @@ def ensure(sha, page, current):
         return text
     png = render(sha, page)
     if not png:
+        return ""
+    if looks_blank(png):
         return ""
     text = model.transcribe_page_image(png)
     if len(text.strip()) < MIN_TEXT:
