@@ -275,7 +275,7 @@ def home():
                        (b["pages"], b["sha"], s["id"]), one=True)
             if gap:
                 tasks.append({"kind": "unopened", "sha": b["sha"], "page": gap["page"],
-                              "text": "صفحة لسه مفتحتهاش: %d" % gap["page"]})
+                              "text": "لسه مفتحتش صفحة %d" % gap["page"]})
             q = db.q("""SELECT page, count(*) AS n FROM questions
                         WHERE student_id=%s AND sha=%s GROUP BY page ORDER BY n DESC, page LIMIT 1""",
                      (s["id"], b["sha"]), one=True)
