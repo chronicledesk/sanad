@@ -236,6 +236,7 @@ function render(sha, page, p, provider, cached, lang) {
       }
     } catch (e) {
       curEl.textContent = '';
+      if (!ansEl.textContent.trim()) box.remove();
       hint.textContent = e.message;
     }
   };
