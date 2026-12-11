@@ -55,32 +55,48 @@ def need():
 
 
 def _self_ping():
-    """Keep this free instance awake from the inside.
+    """Keep this free instance awake from the inside, but only during the day.
 
     Render's free plan spins the service down after fifteen minutes without a
     request, and the next visitor then waits ten to twenty seconds on a spinner.
     An outside pinger needs an account somebody has to maintain, and GitHub's
-    scheduler only fired once in two and a half hours, so the service pings its
-    own public URL instead. A request to the public hostname comes back through
-    Render's proxy, so it counts as activity, and the loop needs nothing but the
-    process itself. Set SANAD_SELF_PING=0 to turn it off (tests do).
+    scheduler fired once in three hours, so the service pings its own public URL.
+    A request to the public hostname comes back through Render's proxy, so it
+    counts as activity, and the loop needs nothing but the process itself.
+
+    The pings stop between 01:00 and 07:00 Cairo on purpose: always-on is about
+    730 of the free 750 instance hours a month, and a service Render shuts down
+    because the month ran out is worse than one cold start at dawn. The first
+    request of the morning comes from a scheduled ping at 07:00, not a student.
+    Set SANAD_SELF_PING=0 to turn the loop off (tests do).
     """
     import threading, time, urllib.request
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
     url = (os.environ.get("RENDER_EXTERNAL_URL") or "").rstrip("/")
     if not url or os.environ.get("SANAD_SELF_PING", "1") != "1":
         return
+
+    def awake_now():
+        hour = datetime.now(ZoneInfo("Africa/Cairo")).hour
+        return hour >= 7 or hour < 1
+
     def loop():
         time.sleep(60)
         while True:
+            if not awake_now():
+                time.sleep(600)
+                continue
             try:
-                req = urllib.request.Request(url + "/api/health", headers={"User-Agent": "sanad-self-ping"})
+                req = urllib.request.Request(url + "/api/health",
+                                             headers={"User-Agent": "sanad-self-ping"})
                 urllib.request.urlopen(req, timeout=45).read()
             except Exception:
                 pass
             time.sleep(240)
+
     threading.Thread(target=loop, daemon=True).start()
-
-
 _self_ping()
 
 
