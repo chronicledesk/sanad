@@ -13,7 +13,7 @@ import urllib.request
 API = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
 MODEL = os.environ.get("SANAD_MODEL", "gemini-3.8-flash")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_MODEL = os.environ.get("SANAD_GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_MODEL = os.environ.get("SANAD_GROQ_MODEL", "openai/gpt-oss-120b")
 PROMPT_VERSION = "sanad-page-v1"
 PROMPT_VERSION_EN = "sanad-page-en-v1"
 
