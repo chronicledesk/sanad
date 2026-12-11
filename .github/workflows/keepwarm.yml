@@ -1,0 +1,18 @@
+# Render's free instance sleeps after about fifteen minutes without a request, and
+# a sleeping instance answers the first phone with a spinner. This pings the health
+# endpoint often enough that a student almost never meets the cold start, and it
+# costs nothing: a public repo's scheduled workflow is free, and one always-on
+# service sits inside Render's free 750 instance hours a month.
+name: keep-warm
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: health
+        run: |
+          curl -sS -m 60 -o /dev/null -w 'health %{http_code} in %{time_total}s\n' \
+            https://sanad-k7j7.onrender.com/api/health
