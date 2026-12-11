@@ -122,3 +122,20 @@ CREATE TABLE IF NOT EXISTS answer_cache (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (sha, page, prompt_ver, q_norm)
 );
+
+-- What the student answered on a page's quiz and how it was marked. This is the
+-- Examiner's record: the planner reads it so "النهاردة" is built from what he got
+-- wrong, not only from which pages he happened to open.
+CREATE TABLE IF NOT EXISTS quiz_attempts (
+  id         bigserial PRIMARY KEY,
+  student_id text NOT NULL,
+  sha        text NOT NULL,
+  page       int  NOT NULL,
+  q_index    int  NOT NULL,
+  question   text NOT NULL,
+  answer     text NOT NULL,
+  correct    boolean NOT NULL,
+  why        text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS quiz_attempts_student ON quiz_attempts (student_id, created_at DESC);

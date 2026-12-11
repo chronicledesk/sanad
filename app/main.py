@@ -292,6 +292,37 @@ def ask(sha, page):
     return jsonify(ans)
 
 
+@app.post("/api/books/<sha>/pages/<int:page>/quiz/<int:qi>/answer")
+def quiz_answer(sha, page, qi):
+    """Mark one quiz answer and keep it. The Examiner's only output is this row."""
+    s, err = need()
+    if err:
+        return err
+    body = request.get_json(force=True, silent=True) or {}
+    ans_text = (body.get("answer") or "").strip()
+    if len(ans_text) < 2:
+        return jsonify({"error": "اكتب إجابتك الأول"}), 400
+    row = db.q("SELECT payload FROM explanations WHERE sha=%s AND page=%s AND prompt_ver=%s",
+               (sha, page, PROMPT_VERSION), one=True)
+    if not row:
+        return jsonify({"error": "الصفحة دي مش مشروحة لسه، افتحها الأول"}), 409
+    quiz = (row["payload"] or {}).get("quiz") or []
+    if qi < 0 or qi >= len(quiz):
+        return jsonify({"error": "مفيش سؤال بالرقم ده"}), 404
+    q = quiz[qi]
+    try:
+        g = model.grade_answer(q.get("q") or "", q.get("answer") or "", ans_text)
+    except Exception as e:
+        return jsonify({"error": "التصحيح مش متاح دلوقتي، جرّب تاني",
+                        "reason": str(e)[:200]}), 503
+    db.x("""INSERT INTO quiz_attempts(student_id, sha, page, q_index, question, answer, correct, why)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+         (s["id"], sha, page, qi, (q.get("q") or "")[:2000], ans_text[:2000],
+          g["correct"], g["why"]))
+    return jsonify({"correct": g["correct"], "why": g["why"],
+                    "model_answer": q.get("answer") or "", "provider": g["provider"]})
+
+
 @app.get("/api/home")
 def home():
     """The planner. No model call, no guessing: every line is a row.
@@ -330,6 +361,13 @@ def home():
             if gap:
                 tasks.append({"kind": "unopened", "sha": b["sha"], "page": gap["page"],
                               "text": "لسه مفتحتش صفحة %d" % gap["page"]})
+            wrong = db.q("""SELECT page FROM quiz_attempts
+                            WHERE student_id=%s AND sha=%s AND NOT correct
+                            ORDER BY created_at DESC LIMIT 1""",
+                         (s["id"], b["sha"]), one=True)
+            if wrong:
+                tasks.append({"kind": "mistake", "sha": b["sha"], "page": wrong["page"],
+                              "text": "صفحة %d غلطت في سؤال عليها، راجعها" % wrong["page"]})
             q = db.q("""SELECT page, count(*) AS n FROM questions
                         WHERE student_id=%s AND sha=%s GROUP BY page ORDER BY n DESC, page LIMIT 1""",
                      (s["id"], b["sha"]), one=True)

@@ -15,8 +15,8 @@ API = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateConten
 MODEL = os.environ.get("SANAD_MODEL", "gemini-3.8-flash")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = os.environ.get("SANAD_GROQ_MODEL", "openai/gpt-oss-120b")
-PROMPT_VERSION = "sanad-page-v1"
-PROMPT_VERSION_EN = "sanad-page-en-v1"
+PROMPT_VERSION = "sanad-page-v2"
+PROMPT_VERSION_EN = "sanad-page-en-v2"
 
 
 def lang_of(prompt_ver):
@@ -44,7 +44,7 @@ PROMPT = """أنت مدرّس علاج طبيعي مصري، بتشرح لطال
 ١. عربي مصري بسيط، وكل مصطلح علمي عربي وبعده اللاتيني بين قوسين.
 ٢. متقولش إيه اللي الصفحة بتعمله (مفيش "الصفحة بتعرض" ولا "الجدول بيسجل"). قول المعلومة نفسها.
 ٣. كل نقطة وراها ليه مهمة: إيه اللي يحصل لو الطالب غلطها في العيادة.
-٤. متخترعش أرقام أو جرعات أو نسب مش في الصفحة.
+٤. متخترعش أرقام أو جرعات أو نسب مش في الصفحة. ولو الصفحة فيها جدول أو شكل أو رسم مش واضح في النص اللي عندك، قول صريح إن الجزء ده مش مقروء عندك وسيبه، ومتوصفش اللي الجدول ده عادةً بيقوله.
 ٥. ممنوع الشرطة الطويلة، وممنوع أي إيموجي.
 ٦. العناوين أولاً/ثانياً/ثالثاً بالترتيب، وبنفس ترتيب الصفحة.
 ٧. الكويز من الصفحة نفسها، وسؤال واحد على الأقل تطبيقي (OSCE) لو الصفحة عملية.
@@ -74,7 +74,7 @@ Rules:
 1. Plain English a first or second year student reads without a dictionary.
 2. Do not describe what the page does ("this page shows", "the table lists"). State the fact itself.
 3. Every point carries why it matters clinically: what goes wrong with the patient if the student gets it wrong.
-4. Never invent a number, dose or percentage that is not on the page.
+4. Never invent a number, dose or percentage that is not on the page. If the page has a table, figure or diagram that the text you were given does not carry, say plainly that part is unreadable to you and leave it, do not describe what such a table usually contains.
 5. No em dash or en dash, no emoji.
 6. Headings First / Second / Third in the order of the page.
 7. At least one applied (OSCE style) question when the page is clinical.
@@ -167,6 +167,50 @@ def transcribe_page_image(png):
     if not txt or txt.upper().startswith("NONE"):
         return ""
     return txt
+
+
+GRADE_PROMPT = """أنت مصحح في كلية علاج طبيعي. عندك سؤال من صفحة في الكتاب، والإجابة النموذجية اللي جاية من الصفحة نفسها، وإجابة الطالب.
+
+السؤال: {q}
+الإجابة النموذجية: {model}
+إجابة الطالب: {student}
+
+قرر لو إجابة الطالب تعتبر صح (المعنى الأساسي موجود ولو بصياغة مختلفة)، ولا غلط (ناقصة في نقطة جوهرية أو فيها معلومة مخالفة).
+رد بـ JSON بالشكل ده بس:
+{{"correct": true أو false, "why": "جملة واحدة بالمصري تقول إيه اللي ناقص أو الغلط، أو إيه اللي ظبطه"}}"""
+
+
+def grade_answer(question, model_answer, student_answer):
+    """Mark one quiz answer against the page's own model answer.
+
+    Groq first because it is the fast free call and a student is waiting on it;
+    Gemini if Groq is down. The verdict is the model's judgement, so the model
+    answer travels with it in the response and the student can disagree with it.
+    """
+    prompt = GRADE_PROMPT.format(q=question[:800], model=(model_answer or "")[:1200],
+                                 student=(student_answer or "")[:1200])
+    body = {"model": GROQ_MODEL, "temperature": 0,
+            "messages": [{"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"}}
+    key = _groq_key()
+    if key:
+        try:
+            req = urllib.request.Request(
+                GROQ_URL, data=json.dumps(body).encode(),
+                headers={"Authorization": "Bearer " + key,
+                         "Content-Type": "application/json",
+                         "User-Agent": "sanad/1.0"}, method="POST")
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = json.loads(r.read().decode())
+            txt = data["choices"][0]["message"]["content"]
+            out = json.loads(txt)
+            return {"correct": bool(out.get("correct")), "why": str(out.get("why") or "")[:400],
+                    "provider": "groq"}
+        except Exception:
+            pass
+    out, meta = call(prompt.replace("رد بـ JSON", "رد بـ JSON"), thinking=0)
+    return {"correct": bool(out.get("correct")), "why": str(out.get("why") or "")[:400],
+            "provider": meta["provider"]}
 
 
 def explain_page(title, page, text, lang="ar"):

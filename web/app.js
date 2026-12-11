@@ -219,7 +219,13 @@ function render(sha, page, p, provider, cached, lang) {
     <div class="sec"><div class="row" style="justify-content:space-between">
       <b>سؤال ${i + 1}</b><span class="badge">${esc(q.kind || '')}</span></div>
       <p>${esc(q.q)}</p>
-      <p class="muted"><b>الإجابة النموذجية:</b> ${esc(q.answer)}</p></div>`).join('');
+      <div class="row" style="margin-top:6px">
+        <input id="qa${i}" type="text" placeholder="اكتب إجابتك…" style="flex:1">
+        <button class="ghost" data-qi="${i}">صحّح لي</button>
+      </div>
+      <div class="tiny" id="qg${i}" style="margin-top:6px"></div>
+      <p class="muted" id="qm${i}" style="display:none"><b>الإجابة النموذجية:</b> ${esc(q.answer)}</p>
+    </div>`).join('');
   app.innerHTML = `
   <button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
   <div class="card" style="margin-top:12px">
@@ -256,6 +262,26 @@ function render(sha, page, p, provider, cached, lang) {
     <div class="tiny" id="qhint" style="margin-top:6px"></div>
     <div id="thread"></div>
   </div>`;
+  document.querySelectorAll('button[data-qi]').forEach((btn) => {
+    btn.onclick = async () => {
+      const i = btn.getAttribute('data-qi');
+      const input = document.getElementById('qa' + i);
+      const out = document.getElementById('qg' + i);
+      const ans = (input.value || '').trim();
+      if (ans.length < 2) { out.textContent = 'اكتب إجابتك الأول'; return; }
+      out.textContent = 'بنصحح…';
+      btn.disabled = true;
+      try {
+        const r = await post(`/api/books/${sha}/pages/${page}/quiz/${i}/answer`, { answer: ans });
+        out.innerHTML = (r.correct ? 'صح، ' : 'غلط، ') + esc(r.why || '');
+        document.getElementById('qm' + i).style.display = '';
+      } catch (e) {
+        out.textContent = e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  });
   let attText = null, attName = '';
   document.getElementById('att').onchange = async (ev) => {
     const f = ev.target.files[0];
