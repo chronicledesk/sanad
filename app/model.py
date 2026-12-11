@@ -12,6 +12,8 @@ import urllib.request
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
 MODEL = os.environ.get("SANAD_MODEL", "gemini-3.8-flash")
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_MODEL = os.environ.get("SANAD_GROQ_MODEL", "llama-3.3-70b-versatile")
 PROMPT_VERSION = "sanad-page-v1"
 PROMPT_VERSION_EN = "sanad-page-en-v1"
 
@@ -174,8 +176,60 @@ ASK_STREAM = """أنت مدرّس علاج طبيعي مصري بترد على �
 
 اكتب ردك بالشكل ده بالحرف، من غير أي كلام قبله:
 <الجواب نفسه>
-POINTER: <السطر أو السطور اللي جوابك جاي منها>
+POINTER: <سطر واحد بالحرف من الصفحة زي ما هو، من غير أرقام ولا ترقيم، أقصى ١٥٠ حرف>
+
+لو جوابك إن المعلومة مش في الصفحة، اكتب POINTER: none
 """
+
+REFUSALS = ("مش موجودة", "مش موجود", "غير موجودة", "مفيش في الصفحة", "لا توجد", "not in the page")
+
+
+def clean_pointer(answer, pointer):
+    """One honest line, or nothing at all when the answer is a refusal."""
+    ptr = " ".join((pointer or "").split())
+    if ptr.lower().strip(" .:") in ("none", "لا شيء", ""):
+        return ""
+    if any(r in (answer or "") for r in REFUSALS):
+        return ""
+    return ptr[:160]
+
+
+def _groq(prompt, stream, timeout=120):
+    key = (os.environ.get("GROQ_API_KEY") or "").strip()
+    if not key:
+        raise ModelError("no GROQ_API_KEY")
+    body = {"model": GROQ_MODEL, "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.35, "max_tokens": 900, "stream": bool(stream)}
+    req = urllib.request.Request(GROQ_URL, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Bearer " + key},
+                                 method="POST")
+    try:
+        r = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        raise ModelError("groq HTTP %s: %s" % (e.code, e.read().decode()[:160])) from None
+    except Exception as e:
+        raise ModelError("groq " + str(e)[:160]) from None
+    return r
+
+
+def _groq_stream(prompt):
+    with _groq(prompt, True) as r:
+        for raw in r:
+            line = raw.decode("utf-8", "ignore").strip()
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            try:
+                d = json.loads(payload)
+            except Exception:
+                continue
+            for ch in d.get("choices") or []:
+                t = (ch.get("delta") or {}).get("content") or ""
+                if t:
+                    yield t
 
 
 def _stream(prompt, timeout=180):
@@ -216,28 +270,48 @@ def _stream(prompt, timeout=180):
                         yield t
 
 
-def stream_answer(text, question, attachment_text=None):
-    """Yield (delta, pointer) as the answer arrives, pointer once it is known."""
+def stream_answer(text, question, attachment_text=None, provider="auto"):
+    """Yield (delta, pointer, provider) as the answer arrives.
+
+    Groq first because its first token lands in well under a second, Gemini as
+    the fallback when Groq is out of quota or down. The student should not be
+    able to tell which one answered, only that it answered fast.
+    """
     note = " ومن الملف اللي هو رفقه" if attachment_text else ""
     att = ("\n--- الملف اللي الطالب رفقه ---\n" + attachment_text[:6000] + "\n") if attachment_text else ""
     short = " والملف المرفق" if attachment_text else ""
     prompt = ASK_STREAM.format(attached_note=note, text=(text or "")[:4000],
                                attachment=att, attached_short=short,
                                question=question[:800])
-    buf, sent, pointer = "", 0, ""
-    for chunk in _stream(prompt):
-        buf += chunk
-        idx = buf.find("POINTER:")
-        end = idx if idx >= 0 else max(sent, len(buf) - 9)
-        if end > sent:
-            delta = buf[sent:end]
-            sent = end
-            yield delta.replace("\u2014", "، ").replace("\u2013", "، "), pointer
-        if idx >= 0:
-            rest = buf[idx + 8:].strip()
-            pointer = rest.splitlines()[0].strip() if rest else ""
-    idx = buf.find("POINTER:")
-    tail = buf[sent:idx] if idx >= 0 else buf[sent:]
-    if tail:
-        yield tail.replace("\u2014", "، ").replace("\u2013", "، "), pointer
-    yield "", pointer
+    order = ["groq", "gemini"] if provider == "auto" else [provider]
+    last = None
+    for who in order:
+        buf, sent, pointer = "", 0, ""
+        try:
+            chunks = _groq_stream(prompt) if who == "groq" else _stream(prompt)
+            for chunk in chunks:
+                buf += chunk
+                idx = buf.find("POINTER:")
+                end = idx if idx >= 0 else max(sent, len(buf) - 9)
+                if end > sent:
+                    delta = buf[sent:end]
+                    sent = end
+                    yield delta.replace("\u2014", "، ").replace("\u2013", "، "), pointer, who
+                if idx >= 0:
+                    rest = buf[idx + 8:].strip()
+                    pointer = rest.splitlines()[0].strip() if rest else ""
+            idx = buf.find("POINTER:")
+            tail = buf[sent:idx] if idx >= 0 else buf[sent:]
+            if tail:
+                yield tail.replace("\u2014", "، ").replace("\u2013", "، "), pointer, who
+            if not buf.strip():
+                raise ModelError(who + " returned nothing")
+            yield "", clean_pointer(buf, pointer), who
+            return
+        except Exception as e:
+            last = e
+            if buf.strip():
+                yield "", clean_pointer(buf, pointer), who
+                return
+            continue
+    raise ModelError(str(last)[:200])

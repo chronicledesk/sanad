@@ -265,15 +265,17 @@ def ask_stream(sha, page):
     t0 = time.time()
 
     def gen():
-        parts, pointer = [], ""
+        parts, pointer, used = [], "", ""
         try:
-            for delta, ptr in model.stream_answer(pg["text"], qtext, att):
+            for delta, ptr, who in model.stream_answer(pg["text"], qtext, att,
+                                                      provider=body.get("provider") or "auto"):
                 if delta:
                     parts.append(delta)
                     yield "data: " + json.dumps(
-                        {"t": delta, "srv": round(time.time() - t0, 2)},
+                        {"t": delta, "srv": round(time.time() - t0, 2), "p": who},
                         ensure_ascii=False) + "\n\n"
                 pointer = ptr or pointer
+                used = who
         except Exception as e:
             yield "data: " + json.dumps(
                 {"error": "الموديل مش متاح دلوقتي، جرّب تاني بعد شوية",
@@ -288,7 +290,8 @@ def ask_stream(sha, page):
             pass
         yield "data: " + json.dumps({"done": True, "pointer": pointer,
                                      "seconds": round(time.time() - t0, 1),
-                                     "chars": len(answer)}, ensure_ascii=False) + "\n\n"
+                                     "chars": len(answer), "provider": used},
+                                    ensure_ascii=False) + "\n\n"
 
     resp = Response(stream_with_context(gen()), mimetype="text/event-stream")
     resp.headers["Cache-Control"] = "no-cache"
