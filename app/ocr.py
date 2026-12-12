@@ -15,12 +15,27 @@ import model
 # Below this many characters a page is treated as unread, not as a very short page.
 MIN_TEXT = 40
 
+# One PDF kept in memory per worker at a time. A scanned book is twenty odd
+# megabytes in Postgres, and pulling it once per unread page is the most
+# expensive thing this app can do to the bandwidth allowance. Keyed by hash, and
+# only one book at a time so the free instance's memory stays small.
+_pdf_cache = {"sha": None, "bytes": None}
+
+
+def _pdf(sha):
+    if _pdf_cache["sha"] == sha:
+        return _pdf_cache["bytes"]
+    doc = db.q("SELECT pdf FROM books WHERE sha=%s", (sha,), one=True)
+    raw = bytes(doc["pdf"]) if doc and doc["pdf"] else None
+    _pdf_cache["sha"], _pdf_cache["bytes"] = (sha, raw) if raw else (None, None)
+    return raw
+
 
 def has_image(sha, page):
-    doc = db.q("SELECT pdf FROM books WHERE sha=%s", (sha,), one=True)
-    if not doc or not doc["pdf"]:
+    raw = _pdf(sha)
+    if not raw:
         return False
-    pdf = fitz.open(stream=bytes(doc["pdf"]), filetype="pdf")
+    pdf = fitz.open(stream=raw, filetype="pdf")
     try:
         if page < 1 or page > pdf.page_count:
             return False
@@ -30,10 +45,10 @@ def has_image(sha, page):
 
 
 def render(sha, page, dpi=120):
-    doc = db.q("SELECT pdf FROM books WHERE sha=%s", (sha,), one=True)
-    if not doc or not doc["pdf"]:
+    raw = _pdf(sha)
+    if not raw:
         return None
-    pdf = fitz.open(stream=bytes(doc["pdf"]), filetype="pdf")
+    pdf = fitz.open(stream=raw, filetype="pdf")
     try:
         if page < 1 or page > pdf.page_count:
             return None
@@ -81,4 +96,11 @@ def ensure(sha, page, current):
     if len(text.strip()) < MIN_TEXT:
         return ""
     db.x("UPDATE pages SET text=%s WHERE sha=%s AND page=%s", (text, sha, page))
+    # Once the last unread page has text, the blob has no further use and every
+    # read of it was billed traffic.
+    still = db.q("SELECT 1 FROM pages WHERE sha=%s AND length(btrim(text)) < 40 LIMIT 1",
+                 (sha,), one=True)
+    if not still:
+        db.x("UPDATE books SET pdf=NULL WHERE sha=%s", (sha,))
+        _pdf_cache["sha"], _pdf_cache["bytes"] = None, None
     return text
