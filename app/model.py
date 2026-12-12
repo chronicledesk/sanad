@@ -255,7 +255,10 @@ def explain_page(title, page, text, lang="ar"):
     except ModelError as e:
         if "503" not in str(e) and "UNAVAILABLE" not in str(e):
             raise
-        return _groq_json(prompt)
+        # The fallback model follows the house rules less reliably than the
+        # primary one, so the two it slips on most are repeated at the end.
+        return _groq_json(prompt + "\n\nتذكير أخير: متقولش \"الصفحة بتوضح\" ولا \"الصفحة بتعرض\" ولا أي وصف للصفحة نفسها. "
+                                  "اكتب المعلومة على طول. والعناوين تكون مواضيع من المحتوى، مش أسماء أجزاء في الصفحة زي \"اختبار المعرفة\".")
 
 
 ASK = """أنت مدرّس علاج طبيعي مصري بترد على سؤال طالب عن صفحة في كتابه.
