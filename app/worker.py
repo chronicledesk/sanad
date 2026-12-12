@@ -85,13 +85,17 @@ def loop(stop: threading.Event, idle=1.0):
     taken by an advisory lock, so the second gunicorn worker does not duplicate
     the traffic.
     """
-    try:
-        got = db.q("SELECT pg_try_advisory_lock(918273645) AS ok", one=True)
-    except Exception:
-        traceback.print_exc()
-        return
-    if not got or not got["ok"]:
-        return
+    # Keep trying for the lock rather than giving up: during a deploy the old
+    # process can still hold it for a few seconds, and a worker that exits on the
+    # first refusal would leave the queue unattended until the next deploy.
+    while not stop.is_set():
+        try:
+            got = db.q("SELECT pg_try_advisory_lock(918273645) AS ok", one=True)
+        except Exception:
+            got = None
+        if got and got["ok"]:
+            break
+        stop.wait(10)
     conn = db.conn()
     try:
         with conn.cursor() as cur:
