@@ -29,7 +29,7 @@ def has_image(sha, page):
         pdf.close()
 
 
-def render(sha, page, dpi=150):
+def render(sha, page, dpi=120):
     doc = db.q("SELECT pdf FROM books WHERE sha=%s", (sha,), one=True)
     if not doc or not doc["pdf"]:
         return None
@@ -37,19 +37,23 @@ def render(sha, page, dpi=150):
     try:
         if page < 1 or page > pdf.page_count:
             return None
-        return pdf[page - 1].get_pixmap(dpi=dpi).tobytes("png")
+        # JPEG, not PNG: a photographed page as PNG is two to three megabytes,
+        # and every one of those leaves Render as billed outbound traffic. At 120
+        # dpi JPEG quality 70 the same page is around a quarter of a megabyte and
+        # transcribes just as well.
+        return pdf[page - 1].get_pixmap(dpi=dpi).tobytes("jpeg", jpg_quality=70)
     finally:
         pdf.close()
 
 
-def looks_blank(png):
+def looks_blank(jpeg):
     """True when the page image is one flat colour, so no model call can help.
 
     A white scan of nothing is not a page the model should be asked to read: it
     would either say NONE after a slow call or, worse, start describing what such
     a page usually contains. Measured on a subsample so it costs nothing.
     """
-    pix = fitz.Pixmap(png)
+    pix = fitz.Pixmap(jpeg)
     data = pix.samples
     if not data:
         return True
@@ -68,12 +72,12 @@ def ensure(sha, page, current):
     text = (current or "").strip()
     if len(text) >= MIN_TEXT:
         return text
-    png = render(sha, page)
-    if not png:
+    jpeg = render(sha, page)
+    if not jpeg:
         return ""
-    if looks_blank(png):
+    if looks_blank(jpeg):
         return ""
-    text = model.transcribe_page_image(png)
+    text = model.transcribe_page_image(jpeg)
     if len(text.strip()) < MIN_TEXT:
         return ""
     db.x("UPDATE pages SET text=%s WHERE sha=%s AND page=%s", (text, sha, page))

@@ -95,7 +95,7 @@ def _self_ping():
                 urllib.request.urlopen(req, timeout=45).read()
             except Exception:
                 pass
-            time.sleep(240)
+            time.sleep(720)
 
     threading.Thread(target=loop, daemon=True).start()
 _self_ping()
@@ -192,6 +192,13 @@ def upload():
             db.x("INSERT INTO pages(sha,page,text) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
                  (sha, i + 1, txt))
         doc.close()
+        # A book whose every page already carries text never needs its PDF
+        # again, and leaving it in Postgres means every later read of it is
+        # billed outbound traffic. Scanned books keep theirs for transcription.
+        empty = db.q("SELECT 1 FROM pages WHERE sha=%s AND length(btrim(text)) < 40 LIMIT 1",
+                     (sha,), one=True)
+        if not empty:
+            db.x("UPDATE books SET pdf=NULL WHERE sha=%s", (sha,))
     db.x("INSERT INTO student_books(student_id,sha) VALUES(%s,%s) ON CONFLICT DO NOTHING",
          (s["id"], sha))
     return jsonify({"sha": sha})
@@ -581,12 +588,14 @@ def attach():
 
 @app.get("/")
 def index():
-    return send_from_directory(WEB, "index.html")
+    return send_from_directory(WEB, "index.html", max_age=0)
 
 
 @app.get("/<path:path>")
 def static_files(path):
-    return send_from_directory(WEB, path)
+    # ETag and Last-Modified come free from send_from_directory, so a returning
+    # browser gets a 304 with no body instead of the same file again.
+    return send_from_directory(WEB, path, max_age=600)
 
 
 db.init()

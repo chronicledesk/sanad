@@ -132,7 +132,7 @@ OCR_PROMPT = (
 )
 
 
-def transcribe_page_image(png):
+def transcribe_page_image(jpeg):
     """Read the words off a photographed or scanned page.
 
     A phone photo of a printed page has no text layer, so the PDF reader returns
@@ -145,8 +145,8 @@ def transcribe_page_image(png):
         raise ModelError("no GEMINI_API_KEY")
     body = {
         "contents": [{"role": "user", "parts": [
-            {"inline_data": {"mime_type": "image/png",
-                             "data": base64.b64encode(png).decode()}},
+            {"inline_data": {"mime_type": "image/jpeg",
+                             "data": base64.b64encode(jpeg).decode()}},
             {"text": OCR_PROMPT}]}],
         "generationConfig": {"temperature": 0, "maxOutputTokens": 4000},
     }
