@@ -390,6 +390,32 @@ def home():
     return jsonify({"books": books, "tasks": tasks[:3], "notes": notes})
 
 
+@app.get("/api/questions")
+def my_questions():
+    """Everything he has asked, across every book, newest first.
+
+    A question used to live only on the page that produced it, so three weeks
+    later it was gone unless he remembered the page. This is the list he can
+    come back to. Scoped to the signed in student by the query itself, not by
+    anything the browser sends.
+    """
+    s, err = need()
+    if err:
+        return err
+    term = (request.args.get("q") or "").strip()[:120]
+    like = "%" + term + "%"
+    rows = db.q("""SELECT q.id, q.sha, b.title, q.page, q.question, q.answer, q.pointer,
+                          q.attachment, q.created_at
+                   FROM questions q JOIN books b ON b.sha = q.sha
+                   WHERE q.student_id = %s
+                     AND (%s = '' OR q.question ILIKE %s OR q.answer ILIKE %s)
+                   ORDER BY q.id DESC LIMIT 100""", (s["id"], term, like, like))
+    for r in rows:
+        if hasattr(r["created_at"], "isoformat"):
+            r["created_at"] = r["created_at"].isoformat()
+    return jsonify({"questions": rows, "term": term})
+
+
 @app.get("/api/books/<sha>/pages/<int:page>/questions")
 def page_questions(sha, page):
     s, err = need()

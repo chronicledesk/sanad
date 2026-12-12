@@ -126,6 +126,7 @@ async function home() {
     <h2 style="margin-top:0">كتبك</h2>
     <p class="tiny">الكتاب الإنجليزي بتاعك، وكل صفحة تشرحها مرة واحدة تفضل لكل الطلبة اللي عندهم نفس الكتاب.</p>
     <div class="row" style="margin-top:8px">
+      <button class="ghost" onclick="myQuestions()">أسئلتي</button>
       <span class="fil"><input type="file" id="upFile" accept="application/pdf">
         <label for="upFile">اختار ملف PDF</label><span class="fname" id="upName"></span></span>
       <button id="upBtn">ارفع الكتاب</button>
@@ -152,6 +153,38 @@ async function uploadFrom(inputId, msgId) {
     const r = await api('/api/books', { method: 'POST', body: fd });
     openBook(r.sha);
   } catch (e) { msg.textContent = e.message; }
+}
+
+
+async function myQuestions(term) {
+  const d = await api('/api/questions' + (term ? '?q=' + encodeURIComponent(term) : ''));
+  const list = (d.questions || []).map((q) => `
+    <div class="card" style="margin-bottom:10px">
+      <div class="row" style="justify-content:space-between">
+        <span class="tiny">${esc(q.title || '')} · صفحة ${q.page} · ${esc(when(q.created_at))}</span>
+        <button class="ghost" onclick="openPage('${q.sha}',${q.page})">افتح الصفحة</button>
+      </div>
+      <div class="ask-q">${esc(q.question)}</div>
+      <div class="ask-a">${lines(q.answer)}</div>
+      ${q.attachment ? `<div class="tiny">معاه ملف: ${esc(q.attachment)}</div>` : ''}
+    </div>`).join('');
+  app.innerHTML = `
+  <div class="row" style="margin-bottom:10px">
+    <button class="ghost" onclick="home()">→ النهاردة</button>
+    <button class="ghost" onclick="books()">كتبك</button>
+  </div>
+  <div class="card">
+    <h1 style="margin-top:0">أسئلتي</h1>
+    <p class="tiny">كل سؤال سألته، في أي كتاب، والرد اللي جالك. دور بالكلمة اللي فاكرها.</p>
+    <div class="row" style="margin-top:8px">
+      <input id="qs" type="text" placeholder="دور في أسئلتي…" value="${esc(term || '')}" style="flex:1">
+      <button id="qgo">دوّر</button>
+    </div>
+  </div>
+  ${list || `<div class="card"><p class="muted">${term ? 'مفيش سؤال فيه الكلمة دي.' : 'لسه مسألتش حاجة. افتح صفحة واسأل، والسؤال هيفضل هنا.'}</p></div>`}`;
+  const go = () => myQuestions(document.getElementById('qs').value.trim());
+  document.getElementById('qgo').onclick = go;
+  document.getElementById('qs').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
 
 async function openBook(sha) {
