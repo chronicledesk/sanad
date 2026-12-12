@@ -252,6 +252,7 @@ def explain(sha, page):
     if not job:
         job = db.q("INSERT INTO jobs(kind,sha,page,prompt_ver) VALUES('explain',%s,%s,%s) "
                    "RETURNING id, state", (sha, page, ver), one=True)
+        db.x("NOTIFY sanad_jobs")
     return jsonify({"ready": False, "job_id": job["id"], "state": job["state"],
                     "lang": lang}), 202
 

@@ -7,6 +7,7 @@ import json
 import os
 import threading
 import time
+import select
 import traceback
 
 import db
@@ -73,17 +74,48 @@ def run_one(job):
 
 
 def loop(stop: threading.Event, idle=1.0):
+    """Wait for work instead of polling for it.
+
+    This used to ask Postgres for a job every second, from a thread in every
+    gunicorn worker, which is two round trips a second to a database outside
+    Render for as long as the service is awake and nobody is using it. That is
+    bandwidth spent on nothing. Now the loop LISTENs on a channel, the request
+    that queues a job NOTIFYs it, and a slow poll every two minutes covers a
+    missed notification. Only one process in the service runs the loop at all,
+    taken by an advisory lock, so the second gunicorn worker does not duplicate
+    the traffic.
+    """
+    try:
+        got = db.q("SELECT pg_try_advisory_lock(918273645) AS ok", one=True)
+    except Exception:
+        traceback.print_exc()
+        return
+    if not got or not got["ok"]:
+        return
+    conn = db.conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("LISTEN sanad_jobs")
+    except Exception:
+        traceback.print_exc()
+    last_poll = 0.0
     while not stop.is_set():
         try:
+            if conn.notifies:
+                conn.notifies.clear()
+            woke = select.select([conn], [], [], 20)[0]
+            if woke:
+                conn.poll()
+            now = time.time()
             job = claim()
+            if job:
+                run_one(job)
+                continue
+            if now - last_poll > 120:
+                last_poll = now
         except Exception:
             traceback.print_exc()
             time.sleep(3)
-            continue
-        if not job:
-            stop.wait(idle)
-            continue
-        run_one(job)
 
 
 def start():
