@@ -103,16 +103,18 @@ def loop(stop: threading.Event, idle=1.0):
         try:
             if conn.notifies:
                 conn.notifies.clear()
-            woke = select.select([conn], [], [], 20)[0]
+            woke = select.select([conn], [], [], 30)[0]
             if woke:
                 conn.poll()
             now = time.time()
-            job = claim()
-            if job:
-                run_one(job)
-                continue
-            if now - last_poll > 120:
+            # Ask Postgres for a job only when something said there might be one,
+            # or on the two minute safety poll. A timeout on its own is not a
+            # reason to spend a round trip.
+            if woke or (now - last_poll) > 120:
                 last_poll = now
+                job = claim()
+                if job:
+                    run_one(job)
         except Exception:
             traceback.print_exc()
             time.sleep(3)
