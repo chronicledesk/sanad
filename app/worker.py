@@ -81,21 +81,13 @@ def loop(stop: threading.Event, idle=1.0):
     Render for as long as the service is awake and nobody is using it. That is
     bandwidth spent on nothing. Now the loop LISTENs on a channel, the request
     that queues a job NOTIFYs it, and a slow poll every two minutes covers a
-    missed notification. Only one process in the service runs the loop at all,
-    taken by an advisory lock, so the second gunicorn worker does not duplicate
-    the traffic.
+    missed notification.
     """
-    # Keep trying for the lock rather than giving up: during a deploy the old
-    # process can still hold it for a few seconds, and a worker that exits on the
-    # first refusal would leave the queue unattended until the next deploy.
-    while not stop.is_set():
-        try:
-            got = db.q("SELECT pg_try_advisory_lock(918273645) AS ok", one=True)
-        except Exception:
-            got = None
-        if got and got["ok"]:
-            break
-        stop.wait(10)
+    # No advisory lock: Postgres here is Neon behind a connection pooler, and a
+    # lock taken by a container that dies during a deploy stays held by the pooled
+    # session, which leaves the queue with no worker at all. Claiming is already
+    # safe for several workers because it uses FOR UPDATE SKIP LOCKED, so every
+    # process may listen; one wins the row and the others find nothing.
     conn = db.conn()
     try:
         with conn.cursor() as cur:
