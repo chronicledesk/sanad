@@ -436,7 +436,12 @@ def stream_explain(title, page, text, lang="ar"):
             for chunk in chunks:
                 buf += chunk
                 yield chunk
-            out = json.loads(buf)
+            clean = buf.strip()
+            if clean.startswith("```"):
+                clean = clean.split("```")[1] if "```" in clean[3:] else clean[3:]
+                if clean.lstrip().startswith("json"):
+                    clean = clean.lstrip()[4:]
+            out = json.loads(clean.strip())
             for d in ("\u2014", "\u2013"):
                 out = json.loads(json.dumps(out, ensure_ascii=False).replace(d, "\u060c "))
             yield out
@@ -456,8 +461,11 @@ def _stream_long(prompt, timeout=180):
         raise ModelError("no GEMINI_API_KEY")
     body = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        # No responseMimeType here on purpose: with it, Gemini holds the whole
+        # object back until it is complete, which is exactly the wait we are
+        # removing. Asked for JSON in plain text it streams token by token, and
+        # the fences it may add are stripped before parsing.
         "generationConfig": {"temperature": 0.35, "maxOutputTokens": 8000,
-                             "responseMimeType": "application/json",
                              "thinkingConfig": {"thinkingBudget": 0}},
     }
     req = urllib.request.Request(STREAM_URL % (MODEL, key),
