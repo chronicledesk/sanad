@@ -416,6 +416,79 @@ def _stream(prompt, timeout=180):
                         yield t
 
 
+def stream_explain(title, page, text, lang="ar"):
+    """Yield the explanation as it is written, then the parsed object.
+
+    The first view of a page used to be a placeholder for the better part of a
+    minute. The model writes the overview before the sections, so the student can
+    read the overview while the rest is still being generated. What is stored is
+    only the parsed object at the end, so a half written explanation can never be
+    served as if it were complete.
+    """
+    tpl = PROMPT_EN if lang == "en" else PROMPT
+    prompt = tpl.format(title=title or "", page=page, text=(text or "")[:6000])
+    order = ["gemini", "groq"]
+    last = None
+    for who in order:
+        buf = ""
+        try:
+            chunks = _stream_long(prompt) if who == "gemini" else _groq_stream(prompt)
+            for chunk in chunks:
+                buf += chunk
+                yield chunk
+            out = json.loads(buf)
+            for d in ("\u2014", "\u2013"):
+                out = json.loads(json.dumps(out, ensure_ascii=False).replace(d, "\u060c "))
+            yield out
+            return
+        except Exception as e:
+            last = e
+            if buf.strip():
+                raise ModelError(str(e)[:200])
+            continue
+    raise ModelError(str(last)[:200])
+
+
+def _stream_long(prompt, timeout=180):
+    """Gemini streaming with room for a whole explanation, not a short answer."""
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        raise ModelError("no GEMINI_API_KEY")
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.35, "maxOutputTokens": 8000,
+                             "responseMimeType": "application/json",
+                             "thinkingConfig": {"thinkingBudget": 0}},
+    }
+    req = urllib.request.Request(STREAM_URL % (MODEL, key),
+                                data=json.dumps(body).encode(),
+                                headers={"Content-Type": "application/json"},
+                                method="POST")
+    try:
+        r = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        raise ModelError("HTTP %s: %s" % (e.code, e.read().decode()[:200])) from None
+    except Exception as e:
+        raise ModelError(str(e)[:200]) from None
+    with r:
+        for raw in r:
+            line = raw.decode("utf-8", "ignore").strip()
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            try:
+                d = json.loads(payload)
+            except Exception:
+                continue
+            for cand in d.get("candidates") or []:
+                for part in (cand.get("content") or {}).get("parts") or []:
+                    t = part.get("text") or ""
+                    if t:
+                        yield t
+
+
 def stream_answer(text, question, attachment_text=None, provider="auto"):
     """Yield (delta, pointer, provider) as the answer arrives.
 

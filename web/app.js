@@ -215,8 +215,73 @@ async function openBook(sha) {
   document.getElementById('jp').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
 
+function overviewSoFar(raw) {
+  const i = raw.indexOf('"overview"');
+  if (i < 0) return '';
+  const q = raw.indexOf('"', i + 10);
+  if (q < 0) return '';
+  let out = '';
+  for (let k = q + 1; k < raw.length; k++) {
+    const ch = raw[k];
+    if (ch === '\\') { k++; continue; }
+    if (ch === '"') break;
+    out += ch;
+  }
+  return out.replace(/\\n/g, ' ').trim();
+}
+
+async function streamExplain(sha, page, lang) {
+  const live = document.getElementById('live');
+  const liveText = document.getElementById('liveText');
+  try {
+    const r = await fetch(`/api/books/${sha}/pages/${page}/explain/stream`, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang }),
+    });
+    if (!r.ok || !r.body) return false;
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', raw = '', payload = null, provider = '', failed = false;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 2);
+        if (!chunk.startsWith('data:')) continue;
+        let d;
+        try { d = JSON.parse(chunk.slice(5).trim()); } catch (e) { continue; }
+        if (d.cached) { render(sha, page, d.cached, d.provider, true, lang); return true; }
+        if (d.error) { failed = true; break; }
+        if (d.t) {
+          raw += d.t;
+          const o = overviewSoFar(raw);
+          if (o && live && liveText) {
+            live.style.display = '';
+            liveText.textContent = o;
+          }
+        }
+        if (d.done) { payload = d.done; provider = d.provider; }
+      }
+      if (failed) break;
+    }
+    if (payload) { render(sha, page, payload, provider, false, lang); return true; }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function openPage(sha, page, lang) {
   lang = lang || 'ar';
+  app.innerHTML = `<button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
+    <div class="card" style="margin-top:12px"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
+    <div class="tiny" id="st" style="margin-top:8px"></div></div>
+    <div class="card" id="live" style="display:none"><p id="liveText"></p></div>`;
+  if (await streamExplain(sha, page, lang)) return;
   app.innerHTML = `<button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
     <div class="card" style="margin-top:12px"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
     <div class="tiny" id="st" style="margin-top:8px"></div></div>`;

@@ -257,6 +257,71 @@ def explain(sha, page):
                     "lang": lang}), 202
 
 
+@app.post("/api/books/<sha>/pages/<int:page>/explain/stream")
+def explain_stream(sha, page):
+    """The first view of a page, streamed as the model writes it.
+
+    The student reads the overview while the sections are still being written,
+    instead of watching a placeholder for the better part of a minute. The stored
+    row is written only once the whole object parses, so nothing half written can
+    be served later as if it were complete. If anything here fails the client
+    falls back to the queued job, which is unchanged.
+    """
+    s, err = need()
+    if err:
+        return err
+    lang, ver = _lang()
+    db.x("""INSERT INTO page_opens(student_id, sha, page) VALUES (%s,%s,%s)
+            ON CONFLICT (student_id, sha, page) DO UPDATE
+            SET opens = page_opens.opens + 1, last_at = now()""", (s["id"], sha, page))
+    row = db.q("SELECT payload, provider FROM explanations WHERE sha=%s AND page=%s AND prompt_ver=%s",
+               (sha, page, ver), one=True)
+    if row:
+        db.x("UPDATE explanations SET hits=hits+1 WHERE sha=%s AND page=%s AND prompt_ver=%s",
+             (sha, page, ver))
+
+        def cached():
+            yield "data: " + json.dumps({"cached": row["payload"], "provider": row["provider"],
+                                         "lang": lang}, ensure_ascii=False) + "\n\n"
+        return Response(stream_with_context(cached()), mimetype="text/event-stream",
+                        headers={"Cache-Control": "no-cache"})
+
+    book = db.q("SELECT title FROM books WHERE sha=%s", (sha,), one=True)
+    pg = db.q("SELECT text FROM pages WHERE sha=%s AND page=%s", (sha, page), one=True)
+    if not book or not pg:
+        return jsonify({"error": "not found"}), 404
+
+    def gen():
+        try:
+            text = ocr.ensure(sha, page, pg["text"])
+            if not text:
+                yield "data: " + json.dumps({"error": "unreadable"}, ensure_ascii=False) + "\n\n"
+                return
+            provider = "gemini"
+            payload = None
+            for chunk in model.stream_explain(book["title"], page, text, lang=lang):
+                if isinstance(chunk, dict):
+                    payload = chunk
+                else:
+                    yield "data: " + json.dumps({"t": chunk}, ensure_ascii=False) + "\n\n"
+            if not payload:
+                yield "data: " + json.dumps({"error": "no payload"}, ensure_ascii=False) + "\n\n"
+                return
+            db.x("""INSERT INTO explanations(sha, page, prompt_ver, payload, provider, model)
+                    VALUES (%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT (sha, page, prompt_ver) DO UPDATE
+                    SET payload=EXCLUDED.payload, provider=EXCLUDED.provider,
+                        model=EXCLUDED.model, created_at=now()""",
+                 (sha, page, ver, json.dumps(payload, ensure_ascii=False), provider, model.MODEL))
+            yield "data: " + json.dumps({"done": payload, "provider": provider, "lang": lang},
+                                        ensure_ascii=False) + "\n\n"
+        except Exception as e:
+            yield "data: " + json.dumps({"error": str(e)[:200]}, ensure_ascii=False) + "\n\n"
+
+    return Response(stream_with_context(gen()), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/jobs/<int:job_id>")
 def job(job_id):
     row = db.q("SELECT id, state, error FROM jobs WHERE id=%s", (job_id,), one=True)
