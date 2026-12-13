@@ -416,6 +416,29 @@ def _stream(prompt, timeout=180):
                         yield t
 
 
+GIST_PROMPT = """دي صفحة من كتاب علاج طبيعي بالإنجليزي. اكتب بالعربي المصري جملتين بس: الصفحة دي بتشرح إيه، وإيه أهم حاجة الطالب ياخدها منها. من غير مقدمات ولا عناوين، جملتين على طول.
+
+--- نص الصفحة ---
+{text}"""
+
+
+def gist(text):
+    """Two sentences about the page, from the fast model, in about a second.
+
+    The full explanation takes the bigger model the better part of a minute
+    before its first word. This is what the student reads in the meantime, so the
+    screen is never a placeholder. It is labelled as a first look in the UI and
+    is replaced by the real explanation when that arrives; nothing is stored from
+    it.
+    """
+    try:
+        r = _groq(GIST_PROMPT.format(text=(text or "")[:3000]), False, timeout=20)
+        data = json.loads(r.read().decode())
+        return ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
+    except Exception:
+        return ""
+
+
 def stream_explain(title, page, text, lang="ar"):
     """Yield the explanation as it is written, then the parsed object.
 

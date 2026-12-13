@@ -255,6 +255,10 @@ async function streamExplain(sha, page, lang) {
         let d;
         try { d = JSON.parse(chunk.slice(5).trim()); } catch (e) { continue; }
         if (d.cached) { render(sha, page, d.cached, d.provider, true, lang); return true; }
+        if (d.gist && live && liveText) {
+          live.style.display = '';
+          liveText.textContent = d.gist;
+        }
         if (d.error) { failed = true; break; }
         if (d.t) {
           raw += d.t;

@@ -299,6 +299,9 @@ def explain_stream(sha, page):
                 return
             provider = "gemini"
             payload = None
+            quick = model.gist(text)
+            if quick:
+                yield "data: " + json.dumps({"gist": quick}, ensure_ascii=False) + "\n\n"
             for chunk in model.stream_explain(book["title"], page, text, lang=lang):
                 if isinstance(chunk, dict):
                     payload = chunk
