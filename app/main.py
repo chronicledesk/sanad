@@ -500,14 +500,20 @@ def home():
                              "why": "دي أكتر صفحة سألت عنها، يبقى فيها حاجة مش واضحة"}))
         tasks.extend(mine)
 
+    titles = {b["sha"]: (b["title"] or "")[:28] for b in books}
+    multi = len(books) > 1
     picked, seen = [], set()
     for _, t in sorted(tasks, key=lambda p: p[0]):
         key = (t.get("sha"), t.get("page"))
         if key in seen:
             continue
         seen.add(key)
+        if multi and titles.get(t.get("sha")):
+            t["text"] = "%s · %s" % (t["text"], titles[t["sha"]])
         picked.append(t)
     tasks = picked[:3]
+    if not books:
+        notes.append("مفيش كتاب عندك لسه، ارفع كتابك وأنا هبدأ أحسب لك إيه اللي وراك")
     if len(tasks) < 3 and books:
         notes.append("مش هحط لك حاجة مش مبنية على شغلك، فطلعت %d حاجة بس النهاردة" % len(tasks))
     for b in books:
