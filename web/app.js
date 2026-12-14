@@ -100,7 +100,8 @@ async function home() {
   const tasks = (h.tasks || []).map((t) => `
     <div style="padding:10px 2px;border-bottom:1px solid #eef1ee;cursor:pointer"
          onclick="openPage('${t.sha}',${t.page})">
-      <span style="color:#0f6b60;font-weight:700">•</span> ${esc(t.text)}
+      <div><span style="color:#0f6b60;font-weight:700">•</span> ${esc(t.text)}</div>
+      ${t.why ? `<div class="tiny" style="margin-inline-start:14px">${esc(t.why)}</div>` : ''}
     </div>`).join('');
   const books = (h.books || []).map(b => {
     const pct = b.pages ? Math.round((b.opened / b.pages) * 100) : 0;
