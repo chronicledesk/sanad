@@ -522,7 +522,10 @@ def home():
     # then mark done from the rows that record the action itself: the page was
     # opened after the item was written, or a correct answer landed after it.
     if tasks:
-        for t in tasks:
+        have = db.q("SELECT count(*) AS n FROM plan_items WHERE student_id=%s AND day=current_date",
+                    (s["id"],), one=True)
+        room = 3 - (have["n"] if have else 0)
+        for t in tasks[:max(0, room)]:
             db.x("""INSERT INTO plan_items(student_id, day, sha, page, kind, text, why)
                     VALUES (%s, current_date, %s, %s, %s, %s, %s)
                     ON CONFLICT (student_id, day, sha, page, kind) DO UPDATE
