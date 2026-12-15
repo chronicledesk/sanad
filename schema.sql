@@ -139,3 +139,21 @@ CREATE TABLE IF NOT EXISTS quiz_attempts (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS quiz_attempts_student ON quiz_attempts (student_id, created_at DESC);
+
+-- Today's plan, written once per student per day from the same rows the planner
+-- reads, so the three things do not shuffle under him while he works through
+-- them, and so "done" means he actually did it rather than that it vanished.
+CREATE TABLE IF NOT EXISTS plan_items (
+  id         bigserial PRIMARY KEY,
+  student_id text NOT NULL,
+  day        date NOT NULL,
+  sha        text NOT NULL,
+  page       int  NOT NULL,
+  kind       text NOT NULL,
+  text       text NOT NULL,
+  why        text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  done_at    timestamptz,
+  UNIQUE (student_id, day, sha, page, kind)
+);
+CREATE INDEX IF NOT EXISTS plan_items_day ON plan_items (student_id, day);

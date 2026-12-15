@@ -98,11 +98,14 @@ async function books() {
 async function home() {
   const h = await api('/api/home');
   const tasks = (h.tasks || []).map((t) => `
-    <div style="padding:10px 2px;border-bottom:1px solid #eef1ee;cursor:pointer"
+    <div style="padding:10px 2px;border-bottom:1px solid #eef1ee;cursor:pointer;${t.done ? 'opacity:.55' : ''}"
          onclick="openPage('${t.sha}',${t.page})">
-      <div><span style="color:#0f6b60;font-weight:700">•</span> ${esc(t.text)}</div>
-      ${t.why ? `<div class="tiny" style="margin-inline-start:14px">${esc(t.why)}</div>` : ''}
+      <div><span style="color:${t.done ? '#6b7a76' : '#0f6b60'};font-weight:700">${t.done ? '✓' : '•'}</span> ${esc(t.text)}</div>
+      ${t.why ? `<div class="tiny" style="margin-inline-start:14px">${t.done ? 'خلصتها: ' : ''}${esc(t.why)}</div>` : ''}
     </div>`).join('');
+  const progress = h.progress
+    ? `<div class="tiny" style="margin-top:8px;color:#0f6b60;font-weight:700">${esc(h.progress.text)}</div>`
+    : '';
   const books = (h.books || []).map(b => {
     const pct = b.pages ? Math.round((b.opened / b.pages) * 100) : 0;
     return `<div class="card">
@@ -121,6 +124,7 @@ async function home() {
     <h1>النهاردة</h1>
     ${tasks ? `<div style="margin-top:6px">${tasks}</div>`
             : `<p class="muted">مفيش حاجة أقدر أقولها بصراحة من اللي عندي دلوقتي.</p>`}
+    ${progress}
     ${(h.notes || []).map(n => `<p class="tiny">${esc(n)}</p>`).join('')}
   </div>
   <div class="card">

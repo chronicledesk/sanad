@@ -433,9 +433,14 @@ def home():
             continue
 
         # 1. what he got wrong most recently
-        wrong = db.q("""SELECT page, created_at FROM quiz_attempts
-                        WHERE student_id=%s AND sha=%s AND NOT correct
-                        ORDER BY created_at DESC LIMIT 1""", (s["id"], b["sha"]), one=True)
+        wrong = db.q("""SELECT page, created_at FROM quiz_attempts w
+                        WHERE w.student_id=%s AND w.sha=%s AND NOT w.correct
+                          AND NOT EXISTS (
+                            SELECT 1 FROM quiz_attempts r
+                            WHERE r.student_id=w.student_id AND r.sha=w.sha
+                              AND r.page=w.page AND r.q_index=w.q_index
+                              AND r.correct AND r.created_at > w.created_at)
+                        ORDER BY w.created_at DESC LIMIT 1""", (s["id"], b["sha"]), one=True)
         if wrong:
             mine.append((1, {"kind": "mistake", "sha": b["sha"], "page": wrong["page"],
                              "text": "صفحة %d: غلطت في سؤال عليها" % wrong["page"],
@@ -512,13 +517,54 @@ def home():
             t["text"] = "%s · %s" % (t["text"], titles[t["sha"]])
         picked.append(t)
     tasks = picked[:3]
+
+    # Freeze today's three so they do not shuffle while he works through them,
+    # then mark done from the rows that record the action itself: the page was
+    # opened after the item was written, or a correct answer landed after it.
+    if tasks:
+        for t in tasks:
+            db.x("""INSERT INTO plan_items(student_id, day, sha, page, kind, text, why)
+                    VALUES (%s, current_date, %s, %s, %s, %s, %s)
+                    ON CONFLICT (student_id, day, sha, page, kind) DO UPDATE
+                    SET text=EXCLUDED.text, why=EXCLUDED.why""",
+                 (s["id"], t["sha"], t["page"], t["kind"], t["text"], t.get("why") or ""))
+        rows = db.q("""SELECT sha, page, kind, text, why, created_at, done_at
+                       FROM plan_items WHERE student_id=%s AND day=current_date
+                       ORDER BY done_at NULLS FIRST, id""", (s["id"],))
+        tasks = []
+        for r in rows:
+            done = r["done_at"] is not None
+            if not done:
+                opened = db.q("""SELECT 1 FROM page_opens
+                                 WHERE student_id=%s AND sha=%s AND page=%s AND last_at >= %s
+                                 LIMIT 1""", (s["id"], r["sha"], r["page"], r["created_at"]), one=True)
+                fixed = None
+                if r["kind"] == "mistake":
+                    fixed = db.q("""SELECT 1 FROM quiz_attempts
+                                    WHERE student_id=%s AND sha=%s AND page=%s AND correct
+                                      AND created_at >= %s LIMIT 1""",
+                                 (s["id"], r["sha"], r["page"], r["created_at"]), one=True)
+                if opened or fixed:
+                    db.x("UPDATE plan_items SET done_at=now() WHERE student_id=%s AND day=current_date "
+                         "AND sha=%s AND page=%s AND kind=%s",
+                         (s["id"], r["sha"], r["page"], r["kind"]))
+                    done = True
+            tasks.append({"kind": r["kind"], "sha": r["sha"], "page": r["page"],
+                          "text": r["text"], "why": r["why"], "done": done})
+
     if not books:
         notes.append("مفيش كتاب عندك لسه، ارفع كتابك وأنا هبدأ أحسب لك إيه اللي وراك")
     if len(tasks) < 3 and books:
         notes.append("مش هحط لك حاجة مش مبنية على شغلك، فطلعت %d حاجة بس النهاردة" % len(tasks))
     for b in books:
         b["last_at"] = b["last_at"].isoformat() if hasattr(b.get("last_at"), "isoformat") else b.get("last_at")
-    return jsonify({"books": books, "tasks": tasks[:3], "notes": notes})
+    done_n = sum(1 for t in tasks if t.get("done"))
+    progress = None
+    if tasks:
+        progress = {"done": done_n, "total": len(tasks),
+                    "text": ("خلصت %d من %d النهاردة" % (done_n, len(tasks))) if done_n
+                            else ("النهاردة فيه %d حاجة مستنياك" % len(tasks))}
+    return jsonify({"books": books, "tasks": tasks, "notes": notes, "progress": progress})
 
 
 @app.get("/api/questions")
