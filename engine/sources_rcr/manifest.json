@@ -1,0 +1,37 @@
+[
+ {
+  "id": "narrrev",
+  "title": "Rotator cuff repair rehabilitation considerations and respective guidelines: a narrative review",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10426574/",
+  "file": "narrrev.md",
+  "authors": "Routman HD, et al."
+ },
+ {
+  "id": "phasesrev",
+  "title": "Rehabilitation following rotator cuff repair: a review of protocols",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3325631/",
+  "file": "phasesrev.md",
+  "authors": "review"
+ },
+ {
+  "id": "earlymob",
+  "title": "Early versus delayed mobilisation after rotator cuff repair",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4935113/",
+  "file": "earlymob.md",
+  "authors": "randomised evidence"
+ },
+ {
+  "id": "stiffness",
+  "title": "Postoperative stiffness after rotator cuff repair",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3445070/",
+  "file": "stiffness.md",
+  "authors": "cohort"
+ },
+ {
+  "id": "statpearls",
+  "title": "Rotator Cuff Tears (StatPearls)",
+  "url": "https://www.ncbi.nlm.nih.gov/books/NBK547664/",
+  "file": "statpearls.md",
+  "authors": "StatPearls Publishing"
+ }
+]

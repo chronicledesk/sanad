@@ -1169,12 +1169,23 @@ def stage_design(run, batch=2, rounds=2):
                         issues=[i["code"] for i in issues])
                 if issues:
                     failed.append((sec, issues))
+                    # a development dump: it must never be able to stop a run, and it is written
+                    # next to the engine rather than into whatever directory the caller happens
+                    # to be in (a relative write here was fine only on a dev machine)
                     try:
-                        dbg = json.load(open("out/design_rejects.json", encoding="utf-8"))
+                        _dbg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                 "out", "design_rejects.json")
+                        os.makedirs(os.path.dirname(_dbg_path), exist_ok=True)
+                        try:
+                            with open(_dbg_path, encoding="utf-8") as _fh:
+                                dbg = json.load(_fh)
+                        except Exception:  # noqa: BLE001
+                            dbg = {}
+                        dbg[sec["id"]] = {"spec": spec, "issues": issues}
+                        with open(_dbg_path, "w", encoding="utf-8") as _fh:
+                            json.dump(dbg, _fh, ensure_ascii=False, indent=1)
                     except Exception:  # noqa: BLE001
-                        dbg = {}
-                    dbg[sec["id"]] = {"spec": spec, "issues": issues}
-                    json.dump(dbg, open("out/design_rejects.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+                        pass
                 else:
                     run.specs[sec["id"]] = spec
                     if run.on_progress:

@@ -66,8 +66,36 @@ W, H = 13.333, 7.5
 M = 0.7
 LABEL, TITLE, BODY, HERO, SRC = 17, 40, 22, 56, 11
 FONT = "Noto Sans Arabic"
-MAN = json.load(open("sources/manifest.json"))
-state = json.load(open("out/state.json"))
+# Paths are anchored to this file, never to the process working directory: the module is
+# imported from a service whose CWD is not the repo, and a relative read killed the first live
+# run (2026-12-16). The two development artefacts below are optional and loaded on demand.
+BASE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _optional_json(rel, default):
+    try:
+        with open(os.path.join(BASE, rel), encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return default
+
+
+_MAN = None
+_STATE = None
+
+
+def manifest():
+    global _MAN
+    if _MAN is None:
+        _MAN = _optional_json(os.path.join("sources", "manifest.json"), [])
+    return _MAN
+
+
+def dev_state():
+    global _STATE
+    if _STATE is None:
+        _STATE = _optional_json(os.path.join("out", "state.json"), {})
+    return _STATE
 
 
 def cut(text, n):
@@ -130,7 +158,7 @@ def content(lang):
             cover_meta="مراجعة علمية لطلبة العلاج الطبيعي · 2026",
             agenda_label="محتويات العرض", agenda_title="خطة العرض",
             labels=["التشريح", "الإصابة", "الجراحة", "المراحل", "التمارين", "العودة", "التأخير", "الخلاصة"],
-            agenda=[x["title_ar"] for x in state["plan"]["sections"]],
+            agenda=[x["title_ar"] for x in (dev_state().get("plan") or {}).get("sections", [])],
             s1_title="الرباط الصليبي الأمامي وحزمتاه",
             s1_points=["داخل المفصل، من لقمة الفخذ إلى القصبة",
                        "الحزمة الأمامية الإنسية تقاوم انزلاق القصبة للأمام",
@@ -462,7 +490,7 @@ def build(cfg):
     # 4 s2 injury: non-contact mechanism image band, points below
     s = d.slide()
     band = 7.33
-    bh = band * Image.open("assets/injury-mechanism.jpg").size[1] / Image.open("assets/injury-mechanism.jpg").size[0]
+    bh = band * Image.open(os.path.join(BASE, "assets", "injury-mechanism.jpg")).size[1] / Image.open(os.path.join(BASE, "assets", "injury-mechanism.jpg")).size[0]
     s.shapes.add_picture("assets/injury-mechanism.jpg", Inches(0), Inches(0), width=Inches(band))
     d.sources(s, c["s2_img_src"], y=bh + 0.1, x=M, w=band - M, ltr=True)
     colx = band + 0.35
@@ -601,8 +629,9 @@ def build(cfg):
 
     # 11-12 references: two slides, 14pt, article path only
     per_slide = 12
-    for si in range(0, len(MAN), per_slide):
-        chunk = MAN[si:si + per_slide]
+    items = manifest()
+    for si in range(0, len(items), per_slide):
+        chunk = items[si:si + per_slide]
         s = d.slide()
         ttl = c["refs_title"] if si == 0 else c["refs_title2"]
         top = d.header(s, c["refs_label"], ttl, size=TITLE)

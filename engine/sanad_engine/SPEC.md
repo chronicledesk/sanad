@@ -38,6 +38,20 @@ def get_key(provider_name):
 **Agreed supply (2026-12-16):** Sanad passes the callable. Gemini comes from their environment,
 Groq from the Postgres settings row, and cloudflare plus cloudflare_account_id from two rows they
 are adding. The environment names below are a fallback for local debugging only.
+
+**The model id is configuration too, and this module carries no default for it.** A guessed id is
+what failed the first live run with `BAD_REQUEST Invalid model or alias`. The callable is asked for
+it under these names, and a missing one is reported in one sentence rather than replaced by a guess:
+
+| provider | ask the callable for | or set |
+| --- | --- | --- |
+| groq | `key_provider("groq_model")` | `AE_GROQ_MODEL` |
+| gemini | `key_provider("gemini_model")` | `AE_GEMINI_MODEL` |
+| cloudflare | `key_provider("cloudflare_model")` | `AE_CF_MODEL` |
+
+The host's proven value for the Groq key is `openai/gpt-oss-120b`, which is what its own grading
+call uses against `https://api.groq.com/openai/v1/chat/completions`. It is supplied by the
+deployment, not carried in this package.
 Environment names it will read if the callable returns nothing (nothing else is read):
 
 | provider | key | account |
@@ -133,6 +147,12 @@ Run it once, look at the deck, and check `calls` against your own provider dashb
 4. Persist the bytes you receive. Agreed: Sanad stores the produced file in its own table, so a
    restart cannot turn a finished job into a 404. The module's job table is memory-only with a
    one-hour TTL and is not a store of record.
+
+   **Known limitation, not yet fixed in this archive:** the registry is per process. Under two
+   gunicorn workers a poll can land on the worker that does not hold the job (404) and two
+   submissions can start two runs. Until a pluggable `job_store` ships, the host's workaround is
+   the one agreed: submit one job at a time, retry a missed poll, and expect the 404 to be a
+   routing artefact rather than a lost run.
 5. The exact provider you want pinned, if you want one (`AE_PROVIDER`).
 
 ## 8. Not included, on purpose

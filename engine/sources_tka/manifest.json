@@ -1,0 +1,72 @@
+[
+ {
+  "id": "cpg2026",
+  "title": "Clinical practice guideline for physical therapist management of total knee arthroplasty: revision 2026",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13403188/",
+  "file": "cpg2026.md",
+  "authors": "Bove AM, Carroll LA, Cone S, et al."
+ },
+ {
+  "id": "cpg2020",
+  "title": "Physical Therapist Management of Total Knee Arthroplasty (APTA clinical practice guideline)",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7462050/",
+  "file": "cpg2020.md",
+  "authors": "Jette DU, Hunter SJ, Burkett L, et al."
+ },
+ {
+  "id": "sysrev",
+  "title": "Rehabilitation for Total Knee Arthroplasty: A Systematic Review",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9464796/",
+  "file": "sysrev.md",
+  "authors": "Am J Phys Med Rehabil 2022;102(1):19-33"
+ },
+ {
+  "id": "protocols",
+  "title": "Rehabilitation protocols following total knee arthroplasty: a review of study designs and outcome measures",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6829007/",
+  "file": "protocols-review.md",
+  "authors": "PMC6829007"
+ },
+ {
+  "id": "statpearls",
+  "title": "Total Knee Arthroplasty Techniques (StatPearls)",
+  "url": "https://www.ncbi.nlm.nih.gov/books/NBK499896/",
+  "file": "statpearls-tka.md",
+  "authors": "Varacallo MA, Luo TD, Mabrouk A, Johanson NA"
+ },
+ {
+  "id": "prehab",
+  "title": "Prehabilitation and Rehabilitation for Major Joint Replacement (NCBI Bookshelf)",
+  "url": "https://www.ncbi.nlm.nih.gov/books/NBK575303/",
+  "file": "prehab.md",
+  "authors": "NCBI Bookshelf NBK575303"
+ },
+ {
+  "id": "nhs",
+  "title": "Recovering from a knee replacement (NHS)",
+  "url": "https://www.nhs.uk/conditions/knee-replacement/recovery/",
+  "file": "nhs.md",
+  "authors": "NHS"
+ },
+ {
+  "id": "ohsu",
+  "title": "OHSU Rehab Services Best Practice Guidelines: Total Knee (Nov 2023)",
+  "url": "https://www.ohsu.edu/sites/default/files/2023-11/OHSU-Rehab-Protocols-Total-Knee-Nov2023.pdf",
+  "file": "ohsu-tka.md",
+  "authors": "Oregon Health & Science University"
+ },
+ {
+  "id": "sanford",
+  "title": "Total Knee Arthroplasty Rehabilitation Guideline (Sanford Health)",
+  "url": "https://www.sanfordhealth.org/-/media/org/files/medical-professionals/resources-and-education/6-total-knee-arthroplasty-rehabilitation-guideline.pdf",
+  "file": "sanford-tka.md",
+  "authors": "Sanford Health"
+ },
+ {
+  "id": "lahey",
+  "title": "Rehabilitation Protocol: Total Knee Arthroplasty (Lahey Hospital)",
+  "url": "https://www.lahey.org/-/media/files/lhmc/orthopedics/knee/lhmc-total-knee-arthroplasty.pdf",
+  "file": "lahey-tka.md",
+  "authors": "Lahey Hospital & Medical Center"
+ }
+]

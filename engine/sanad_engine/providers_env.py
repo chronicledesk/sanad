@@ -13,6 +13,9 @@ ENV_NAMES = {
     "cloudflare": ("CF_API_TOKEN", "CLOUDFLARE_API_TOKEN"),
 }
 ACCOUNT_NAMES = {"cloudflare": ("CF_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID")}
+# the model id is configuration too: the deployment supplies the id its own working call uses,
+# and this module carries no default, because a guessed id fails the key with BAD_REQUEST
+MODEL_ENV = {"groq": "AE_GROQ_MODEL", "gemini": "AE_GEMINI_MODEL", "cloudflare": "AE_CF_MODEL"}
 PREFERENCE = ("groq", "gemini", "cloudflare")
 
 
@@ -49,7 +52,17 @@ def resolve(key_provider=None, want=None):
             key = _from_env(provider)
         if not key:
             continue
-        creds = {"key": key}
+        model = None
+        if key_provider is not None:
+            try:
+                model = key_provider("%s_model" % provider)
+            except Exception:
+                model = None
+        model = (model or os.environ.get(MODEL_ENV[provider]) or "").strip()
+        if not model:
+            return None, {}, ("%s needs a model id: pass key_provider(%r) or set %s"
+                              % (provider, "%s_model" % provider, MODEL_ENV[provider]))
+        creds = {"key": key, "model": model}
         if provider == "cloudflare":
             account = None
             if key_provider is not None:
@@ -68,6 +81,9 @@ def resolve(key_provider=None, want=None):
 def install(provider, creds):
     """Put the credentials where the engine's provider client reads them, and return a restore fn."""
     saved = {}
+    model_var = MODEL_ENV[provider]
+    saved[model_var] = os.environ.get(model_var)
+    os.environ[model_var] = creds["model"]
     if provider == "groq":
         saved["GROQ_API_KEY"] = os.environ.get("GROQ_API_KEY")
         os.environ["GROQ_API_KEY"] = creds["key"]

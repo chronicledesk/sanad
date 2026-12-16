@@ -97,7 +97,12 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 key = os.environ.get("GROQ_API_KEY")
                 if not key:
                     raise LLMError("GROQ_API_KEY not set")
-                model = os.environ.get("AE_GROQ_MODEL", "llama-3.3-70b-versatile")
+                model = (os.environ.get("AE_GROQ_MODEL") or "").strip()
+                if not model:
+                    # the deployment supplies the id its own working call uses; guessing one cost
+                    # a live run a BAD_REQUEST on a dead alias (2026-12-16)
+                    raise LLMError("groq model id not configured: supply AE_GROQ_MODEL "
+                                   "(the deployment's own model id for this key)")
                 res = _post(GROQ_URL, {
                     "model": model,
                     "messages": messages,
@@ -118,7 +123,9 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 key = os.environ.get("CF_API_TOKEN")
                 if not account or not key:
                     raise LLMError("CF_ACCOUNT_ID and CF_API_TOKEN must both be set")
-                model = os.environ.get("AE_CF_MODEL", "@cf/meta/llama-3.3-70b-instruct-fp8-fast")
+                model = (os.environ.get("AE_CF_MODEL") or "").strip()
+                if not model:
+                    raise LLMError("cloudflare model id not configured: supply AE_CF_MODEL")
                 res = _post(CF_URL.format(account=account, model=model), {
                     "messages": messages,
                     "max_tokens": max_tokens,
@@ -137,9 +144,10 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                     raise LLMError("GEMINI_API_KEY not set")
                 # the model name is the one thing that goes stale: try the configured one, then
                 # the current free-tier names, and report plainly if none of them exist
-                first = os.environ.get("AE_GEMINI_MODEL", "gemini-2.5-flash")
-                candidates = [first] + [m for m in ("gemini-2.5-flash", "gemini-2.0-flash",
-                                                    "gemini-flash-latest") if m != first]
+                first = (os.environ.get("AE_GEMINI_MODEL") or "").strip()
+                if not first:
+                    raise LLMError("gemini model id not configured: supply AE_GEMINI_MODEL")
+                candidates = [first]
                 system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
                 user = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
                 payload = {
