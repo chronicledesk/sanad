@@ -1,0 +1,104 @@
+## 0. FIXED (root cause of the dead alias): the provider was never pinned
+`providers.call()` defaulted to `os.environ.get("AE_PROVIDER", "free")` while `install()` set the
+key and the model id but never `AE_PROVIDER`. The pipeline's brief stage asks for a call without
+naming a provider, so a deployment holding a Groq key and a Groq model id still sent that call to
+the keyless route, which answered with a dead alias. Fixed two ways, both in the repo:
+`install()` now pins `AE_PROVIDER` and restores it afterwards, and `call()` picks its default from
+the credentials present (groq, then gemini, then cloudflare) before falling back to keyless.
+Verified: with a dummy Groq key installed, the call now reaches Groq and answers 401 Invalid API
+Key instead of the public route's alias error, and the environment is restored afterwards.
+
+# Findings from reading the module against a two-worker host
+
+Batched for the archive after the host run reports (main, 2026-12-16 13:05). Nothing here is
+shipped yet. Each entry says what breaks, how it shows up, and the fix.
+
+## 1. A render failure overwrites its own reason (cosmetic, not fatal)
+If the host has no LibreOffice, the `render` step raises, the run stops, and because the pptx
+already exists the result comes back `ok=True` with `reason` overwritten by "built, every section
+passed review". The deck is correct and the PDF is simply absent, so nothing is lost, but the
+report hides why. Fix: keep the render error in a `notes` field instead of overwriting `reason`.
+
+## 2. `file()` assumes a `status` key in the store record
+`Registry.file` reads `job["status"]`. A host store that returns a partial record raises KeyError
+and the route answers 500 instead of 404. Fix: `job.get("status")`.
+
+## 3. Bytes must come back through `get_file`, not inside the record
+The API reads files only through `store.get_file(job_id, kind)`. A Postgres store that returns the
+blob inside `get()` will 404 every download. The spec says this, but the failure is silent.
+Fix: if `get_file` returns None, fall back to a `pptx`/`pdf` key on the record.
+
+## 4. `claim()` is the whole one-run rule
+The in-memory store also refuses when the job table is full. A host store that implements `claim`
+as `return True` would allow concurrent runs and double provider spend. The spec says `claim` must
+be atomic; the module cannot check that it is. Fix: nothing in code can; it belongs in the spec and
+in their review checklist, which already includes it.
+
+## 5. A brief that produces no sections still reports "not built"
+`plain_reason(st)` is called when no deck exists. If a host store ever reports a job whose state was
+lost, this is the branch that runs; it is a plain sentence today, so this is only a note.
+
+## 6. What is still unproven from here
+Imports, selftest, store contract and provider request shape are proven from a clean extract. A
+full brief, the review loop against a live model, and the deck's visual quality are not: no key is
+reachable from this sandbox, so the host run is the first real confirmation.
+
+## 7. The 900 s deadline, not the call cap, bounds a live run (kills a rerun that only raises max_calls)
+`Registry.__init__`, `api.create_app` and `runner.generate` all default `deadline_s` to 900, and
+`submit()` uses `deadline_s or self.deadline_s`. Raising only `max_calls` leaves the deadline at
+900 s. The host measures 17 s per call, so 900 s buys about 52 calls: the run stops mid-review with
+"stopped on the run's own limit (deadline 900s)" and no deck. Fix: `AE_DEADLINE_S=1800` on the
+host, or `deadline_s` in the job body. A clean 10-section deck needs ~714 s.
+
+## 8. The job status hides token spend
+`providers.LOG` records `prompt_tokens`, `completion_tokens` and `latency_s` per attempt, but
+`Registry._work` reports only `calls` and `seconds`. A student's free tier is limited by tokens per
+day, not calls, so the status should carry summed prompt and completion tokens (and the slowest
+stage) for the run to be answerable from data.
+
+## 9. Call ledger for one deck (from driving `make.next_step`, matches the 40-call stop)
+brief 1 (only because the API takes brief text) · plan 1 (up to 3) · sources 0 · material 1 per
+section (+1 retry per unusable batch) · phases 0 · design 1 per section (+1 retry, max 3 tries) ·
+review 2 per section · rewrite 1 per rejected section (max 2 rounds) · recheck 2 per rewritten
+section · decide/assemble/render 0. Totals: 10 sections clean 42, 12 clean 50; one rewrite round
+on every section 72 / 84; both rewrites used and still rejected 82 / 98.
+Cuts that keep the gate: review 3 sections per critic call (20 -> 8), material 3 per call
+(10 -> 4), design 2 per call (10 -> 5), no brief call on a structured payload. 42 -> 18 for a
+10-section deck. Trade-off: a malformed batch reply sends its sections to per-section retries, so
+a bad model day can cost more than batching saves. Single-section material asks for 4200 tokens,
+which is sized for a four-section batch; 1500 there and 2000 for design cuts wall clock only.
+
+## 10. Archive hygiene
+The module archive carries 34 gathered source files from earlier briefs, `run1.log`, the `qa/`
+fixtures and one 0-byte tracked asset (`assets/cand_ACLI_sports_type.svg`, referenced by no code).
+None of it is read by the module, which builds its own per-run sources folder. Leave them out of
+the next archive. The tarball also packed `README-SANAD.md` twice (once as a file, once as a
+self-referential hardlink), which is why its entry count is one higher than its file count; it
+extracts cleanly, but the duplicate should go.
+
+## 11. What the 2026-12-16 14:10 archive changes (the post-run batch)
+1. **Calls cut.** material 3 sections per call, design 2, review 3 (still two votes per
+   section), and no brief call when the payload carries the fields. Measured with the model
+   replayed (`qa/callcount_test.py`): 14 calls for an eight-section deck, about 18 for ten,
+   against 42 before.
+2. **429 is waiting.** The module reads the provider's own wait (`Retry-After`,
+   `x-ratelimit-reset-*`, "try again in 7.35s") and keeps waiting inside `AE_RATE_BUDGET`
+   (600 s) instead of five fast retries; past the budget it stops with `RATE_LIMITED` and a
+   plain reason. `qa/retry_test.py` pins it.
+3. **Token ceilings** per call: plan 1800, material 1500, design 2000, review 900 per section.
+   A real run used at most 443 completion tokens on a material batch, so these are ceilings.
+4. **Provider policy.** gemini first, then cloudflare, then groq. Groq is the grading key and is
+   refused unless `AE_ALLOW_GRADING_KEY=1`. `AE_PROVIDER` still overrides everything.
+5. **The call counter works.** `run.collect()` used to clear `providers.LOG`, which is what the
+   module counts calls with: the counter, and the `max_calls` cap built on it, read zero after
+   the first step. A live run reached 42 calls with a cap of 40 in force.
+6. **The job status carries cost.** `tokens` (prompt, completion) and `by_stage` alongside
+   `calls` and `seconds`.
+7. **Archive hygiene.** `pack_module.sh` builds the tarball from `git ls-files` with `out/`,
+   `sources_*`, `run1.log` and the dead 0-byte svg left out, so there is one entry per file and
+   no duplicate hardlink. `run1.log` and the dead svg are gone from the tree.
+8. **Proof that the wiring holds:** `qa/api_proof_test.py` drives the real routes with the model
+   replayed: a structured brief is accepted, a second run is refused, the job finishes, the
+   status carries calls/tokens/by_stage, the review passes and the pptx comes back as bytes.
+
+Still unproven from here: the same run against a live model, and the deck's visual quality.

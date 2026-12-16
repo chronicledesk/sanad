@@ -85,12 +85,25 @@ Binding rules:
 - Do not write sub-headings inside a section and do not write slide text here."""
 
 
+# Tokens asked for per call. Measured on a real run: a material batch of four sections used
+# 443 completion tokens at most and a design call 459, so these ceilings are generous rather
+# than tight; asking for 4200 made every call slow and expensive for no extra content
+# (main 2026-12-16 13:54).
+PLAN_TOKENS = int(os.environ.get("AE_PLAN_TOKENS", "1800"))
+MATERIAL_TOKENS = int(os.environ.get("AE_MATERIAL_TOKENS", "1500"))
+DESIGN_TOKENS = int(os.environ.get("AE_DESIGN_TOKENS", "2000"))
+CRITIC_TOKENS = int(os.environ.get("AE_CRITIC_TOKENS", "900"))
+
+
 class Run:
     def __init__(self, brief, sources, provider=None):
         self.brief = brief
         self.sources = sources
         self.provider = provider or os.environ.get("AE_PROVIDER", "free")
-        self.batch = int(os.environ.get("AE_BATCH", "4" if self.provider == "free" else "1"))
+        # sections per call: three sections to a material call and three to a critic call is
+        # what keeps one deck inside a student's daily quota (main 2026-12-16 13:54)
+        self.batch = int(os.environ.get("AE_BATCH", "3"))
+        self.critic_batch = int(os.environ.get("AE_CRITIC_BATCH", "3"))
         self.plan = None
         self.claims = {}
         self.bodies = {}
@@ -127,7 +140,7 @@ class Run:
             extra = ""
             if issues:
                 extra = "\n\nأصلح هذه المشاكل وأرجع JSON كاملًا:\n" + json.dumps(issues, ensure_ascii=False)
-            raw = self.ask("plan", prompt + extra, max_tokens=2400)
+            raw = self.ask("plan", prompt + extra, max_tokens=PLAN_TOKENS)
             try:
                 plan = providers.parse_json(raw)
             except Exception as exc:  # noqa: BLE001
@@ -304,7 +317,8 @@ class Run:
         retry = []
         for group in _batches(pending, self.batch):
             try:
-                data = providers.parse_json(self.ask("material", self._material_prompt(group), max_tokens=4200))
+                data = providers.parse_json(self.ask("material", self._material_prompt(group),
+                                                     max_tokens=MATERIAL_TOKENS))
             except Exception as exc:  # noqa: BLE001
                 self.say("material", "دفعة فشلت (%s)، إعادة فردية" % exc)
                 retry.extend(group)
@@ -337,7 +351,8 @@ class Run:
 أرجع JSON فقط: {{"claims":[{{"claim_ar":"...","source_id":"...","quote":"..."}}]}}
 من 4 إلى 6 حقائق من مصدرين مختلفين على الأقل، وquote منسوخ حرفيًا من المقتطف."""
             try:
-                data = providers.parse_json(self.ask("material", prompt, section=sec["id"], max_tokens=1400))
+                data = providers.parse_json(self.ask("material", prompt, section=sec["id"],
+                                                     max_tokens=MATERIAL_TOKENS))
                 issues, good = self._verify_claims(sec, data.get("claims") or [])
                 results[sec["id"]] = good
                 self.claims = results
@@ -547,7 +562,9 @@ class Run:
  "deck_verdict":"accept","notes":["ملاحظة"]}}
 كل درجة من 1 إلى 10، وverdict إما accept أو reject. ارفض فقط بسبب ملموس: خطأ علمي، أو must_cover غير مغطى،
 أو رقم أو ادعاء غير موجود في evidence، أو تكرار، أو عنوان داخل النص."""
-        return providers.parse_json(self.ask("review", prompt, max_tokens=900, temperature=0.1))
+        return providers.parse_json(self.ask("review", prompt,
+                                             max_tokens=CRITIC_TOKENS * max(1, len(group)),
+                                             temperature=0.1))
 
     def critic_all(self, sections=None, votes=2):
         """Every section gets a verdict from `votes` independent reviews (R31).
@@ -558,7 +575,7 @@ class Run:
         rejected it. The deck verdict is the strictest of the merged sections."""
         sections = sections or self.plan["sections"]
         out = {"sections": [], "deck_verdict": "accept", "notes": []}
-        for group in _batches(sections, 1):
+        for group in _batches(sections, max(1, getattr(self, "critic_batch", 3))):
             runs = [self._critic_one(group) for _ in range(max(1, votes))]
             by_id = {}
             for v in runs:
@@ -1139,7 +1156,8 @@ def stage_design(run, batch=2, rounds=2):
             body = "\n\n".join(_design_prompt(run, s, want=wants.get(s["id"])) for s in group)
             prompt = body + _batch_suffix(run, ids)
             try:
-                data = providers.parse_json(run.ask("design", prompt, max_tokens=3000, temperature=0.45))
+                data = providers.parse_json(run.ask("design", prompt, max_tokens=DESIGN_TOKENS,
+                                                    temperature=0.45))
                 by_id = {s.get("id"): s for s in (data.get("slides") or [])}
             except Exception as exc:  # noqa: BLE001
                 run.say("design", "دفعة فشلت (%s)" % exc)
@@ -1197,7 +1215,8 @@ def stage_design(run, batch=2, rounds=2):
         for sec, issues in queue:
             try:
                 data = providers.parse_json(run.ask("design", _design_prompt(run, sec, issues),
-                                                    section=sec["id"], max_tokens=2000, temperature=0.4))
+                                                    section=sec["id"], max_tokens=DESIGN_TOKENS,
+                                                    temperature=0.4))
                 spec = (data.get("slides") or [{}])[0]
                 # a retry goes through the same deterministic passes as a first attempt:
                 # the shape decision and the sourced phase windows are not optional (R38)
@@ -1240,7 +1259,8 @@ def redesign(run, rejected):
                                want=visual_plan([sec], run.brief.get("language") or "ar").get(sec["id"]))
         prompt = block + _batch_suffix(run, sec["id"])
         try:
-            data = providers.parse_json(run.ask("rewrite", prompt, max_tokens=4200, temperature=0.4))
+            data = providers.parse_json(run.ask("rewrite", prompt, max_tokens=DESIGN_TOKENS,
+                                                temperature=0.4))
             by_id = {s.get("id"): s for s in (data.get("slides") or [])}
         except Exception as exc:  # noqa: BLE001
             run.say("rewrite", "فشلت إعادة التصميم لشريحة %s: %s" % (sec["id"], exc))

@@ -37,6 +37,11 @@ BUDGET = float(os.environ.get("AE_BUDGET", "1380"))  # seconds; 0 = run to the e
 COST = {"brief": 30, "plan": 90, "sources": 100, "material": 60, "phases": 5,
         "design": 90, "review": 58, "rewrite": 60, "recheck": 58,
         "fallback": 5, "decide": 2, "assemble": 30, "render": 45}
+# sections per call. One call per section cost a ten-section deck 42 provider calls, and a
+# student's free tier cannot absorb that (main 2026-12-16 13:54).
+MATERIAL_BATCH = int(os.environ.get("AE_BATCH", "3"))
+DESIGN_BATCH = int(os.environ.get("AE_DESIGN_BATCH", "2"))
+REVIEW_BATCH = int(os.environ.get("AE_CRITIC_BATCH", "3"))
 T0 = time.time()
 
 # A deck made for a demo carries a neutral placeholder, never the owner's real name: his
@@ -131,8 +136,69 @@ Rules:
     raise RuntimeError("brief")
 
 
+def brief_from_payload(payload):
+    """A brief the engine can run without a model call, when the caller already has one.
+
+    Sanad holds course, topic and slide count as fields, so spending a call to read them back
+    out of a sentence is a call the run does not need (main 2026-12-16 13:54).
+
+    Returns None when the payload is just a sentence, and the caller falls back to
+    brief_from_text. The student name is never taken from the payload: a deck made for a demo
+    carries the neutral placeholder, and the owner's name goes on a deck only when he asked for
+    that deck (main 2026-12-12 14:28).
+    """
+    data = None
+    text = ""
+    if isinstance(payload, dict):
+        data = payload
+        text = str(payload.get("raw_brief") or payload.get("brief") or payload.get("topic") or "")
+    elif isinstance(payload, str):
+        text = payload
+        stripped = payload.strip()
+        if stripped.startswith("{"):
+            try:
+                parsed = json.loads(stripped)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict) and parsed.get("topic"):
+                data = parsed
+    if not data or not str(data.get("topic") or "").strip():
+        return None
+    topic = str(data["topic"]).strip()
+    ar = (str(data.get("language") or "").lower().startswith("ar")
+          or bool(re.search(r"[\u0600-\u06FF]", topic)))
+    lo, hi = data.get("slide_range") or [10, 12]
+    try:
+        lo, hi = int(lo), int(hi)
+    except (TypeError, ValueError):
+        lo, hi = 10, 12
+    if not (6 <= lo <= hi <= 30):
+        lo, hi = 10, 12
+    return {
+        "id": slug(topic) + ("-ar" if ar else "-en"),
+        "course": str(data.get("course") or ("مقرر" if ar else "Coursework")),
+        "topic": topic,
+        "student": STUDENT,
+        "group": str(data.get("group") or GROUP),
+        "date_line": str(data.get("date_line") or datetime.date.today().strftime("%B %Y")),
+        "slide_range": [lo, hi],
+        "language": "ar" if ar else "en",
+        "raw_brief": (text or topic).strip(),
+        "glossary_extra": list(data.get("glossary_extra") or []),
+    }
+
+
 # --------------------------------------------------------------------- steps
+def _ids(step):
+    """The section ids a batched step carries (a bare id is still accepted)."""
+    if len(step) < 2:
+        return []
+    value = step[1]
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
 def next_step(st):
+    """The next thing to do, carrying several sections per call where one call can hold them."""
     if not st.get("brief"):
         return ("brief",)
     if not st.get("plan"):
@@ -140,23 +206,26 @@ def next_step(st):
     if not st.get("sources_ok"):
         return ("sources",)
     secs = st["plan"]["sections"]
-    for s in secs:
-        if len((st.get("claims") or {}).get(s["id"]) or []) < 2 and s["id"] not in (st.get("ungrounded") or []):
-            return ("material", s["id"])
+    todo = [s["id"] for s in secs
+            if len((st.get("claims") or {}).get(s["id"]) or []) < 2
+            and s["id"] not in (st.get("ungrounded") or [])]
+    if todo:
+        return ("material", todo[:MATERIAL_BATCH])
     if not st.get("phases_done"):
         return ("phases",)
-    for s in secs:
-        if s["id"] not in (st.get("specs") or {}) and \
-                (st.get("design_tries") or {}).get(s["id"], 0) < 3:
-            return ("design", s["id"])
+    todo = [s["id"] for s in secs
+            if s["id"] not in (st.get("specs") or {})
+            and (st.get("design_tries") or {}).get(s["id"], 0) < 3]
+    if todo:
+        return ("design", todo[:DESIGN_BATCH])
     if any(s["id"] not in (st.get("specs") or {}) for s in secs):
         return ("fallback",)
-    for s in secs:
-        if s["id"] not in (st.get("verdicts") or {}):
-            return ("review", s["id"])
-    for sid in (st.get("redesigned") or []):
-        if sid not in (st.get("rechecked") or {}):
-            return ("recheck", sid)
+    todo = [s["id"] for s in secs if s["id"] not in (st.get("verdicts") or {})]
+    if todo:
+        return ("review", todo[:REVIEW_BATCH])
+    todo = [sid for sid in (st.get("redesigned") or []) if sid not in (st.get("rechecked") or {})]
+    if todo:
+        return ("recheck", todo[:REVIEW_BATCH])
     # two rewrites per section, then stop: a critic that rejects twice for the same reason is
     # telling us about the critic as much as the slide (main, 2026-12-14 13:39)
     for s in secs:
@@ -202,21 +271,22 @@ def run_step(step, st, sources, brief):
         return
 
     if kind == "material":
-        sid = step[1]
-        os.environ["AE_ONLY"] = sid
+        sids = _ids(step)
+        os.environ["AE_ONLY"] = ",".join(sids)
         try:
             run.stage_material()
         finally:
             os.environ.pop("AE_ONLY", None)
         runner.collect(run, st)
-        if len((st.get("claims") or {}).get(sid) or []) < 2:
-            # a section the sources cannot support is dropped from the plan, not written
-            # from thin air: a refusal a student cannot act on is a failure (main 2026-12-12)
-            st.setdefault("ungrounded", []).append(sid)
-            secs = [x for x in st["plan"]["sections"] if x["id"] != sid]
-            if len(secs) >= 6:
-                st["plan"]["sections"] = secs
-                st.setdefault("dropped", []).append(sid)
+        for sid in sids:
+            if len((st.get("claims") or {}).get(sid) or []) < 2:
+                # a section the sources cannot support is dropped from the plan, not written
+                # from thin air: a refusal a student cannot act on is a failure (main 2026-12-12)
+                st.setdefault("ungrounded", []).append(sid)
+                secs = [x for x in st["plan"]["sections"] if x["id"] != sid]
+                if len(secs) >= 6:
+                    st["plan"]["sections"] = secs
+                    st.setdefault("dropped", []).append(sid)
         return
 
     if kind == "phases":
@@ -226,25 +296,26 @@ def run_step(step, st, sources, brief):
         return
 
     if kind == "design":
-        sid = step[1]
-        os.environ["AE_ONLY"] = sid
+        sids = _ids(step)
+        os.environ["AE_ONLY"] = ",".join(sids)
         try:
-            engine.stage_design(run, batch=1, rounds=2)
+            engine.stage_design(run, batch=DESIGN_BATCH, rounds=2)
         finally:
             os.environ.pop("AE_ONLY", None)
         runner.collect(run, st)
-        if sid not in (st.get("specs") or {}):
-            tries = st.setdefault("design_tries", {})
-            tries[sid] = tries.get(sid, 0) + 1
+        for sid in sids:
+            if sid not in (st.get("specs") or {}):
+                tries = st.setdefault("design_tries", {})
+                tries[sid] = tries.get(sid, 0) + 1
         return
 
     if kind == "review":
-        sid = step[1]
-        sec = next(s for s in st["plan"]["sections"] if s["id"] == sid)
+        sids = _ids(step)
+        secs = [s for s in st["plan"]["sections"] if s["id"] in sids]
         run.specs = st.get("specs") or {}
-        v = run.critic_all([sec], votes=2)
-        got = (v.get("sections") or [{}])[0]
-        st.setdefault("verdicts", {})[sid] = got
+        v = run.critic_all(secs, votes=2)
+        for got in (v.get("sections") or []):
+            st.setdefault("verdicts", {})[got["id"]] = got
         st.setdefault("critic_notes", []).extend(v.get("notes") or [])
         return
 
@@ -261,12 +332,12 @@ def run_step(step, st, sources, brief):
         return
 
     if kind == "recheck":
-        sid = step[1]
-        sec = next(s for s in st["plan"]["sections"] if s["id"] == sid)
+        sids = _ids(step)
+        secs = [s for s in st["plan"]["sections"] if s["id"] in sids]
         run.specs = st.get("specs") or {}
-        v = run.critic_all([sec], votes=2)
-        got = (v.get("sections") or [{}])[0]
-        st.setdefault("rechecked", {})[sid] = got
+        v = run.critic_all(secs, votes=2)
+        for got in (v.get("sections") or []):
+            st.setdefault("rechecked", {})[got["id"]] = got
         return
 
     if kind == "fallback":

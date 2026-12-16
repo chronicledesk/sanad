@@ -16,7 +16,15 @@ ACCOUNT_NAMES = {"cloudflare": ("CF_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID")}
 # the model id is configuration too: the deployment supplies the id its own working call uses,
 # and this module carries no default, because a guessed id fails the key with BAD_REQUEST
 MODEL_ENV = {"groq": "AE_GROQ_MODEL", "gemini": "AE_GEMINI_MODEL", "cloudflare": "AE_CF_MODEL"}
-PREFERENCE = ("groq", "gemini", "cloudflare")
+# gemini first: groq is the key the live platform grades student answers with, and a deck
+# attempt spends most of a day of that quota. The engine goes to gemini unless the deployment
+# names another provider (main 2026-12-16 13:54).
+PREFERENCE = ("gemini", "cloudflare", "groq")
+GRADING_KEY_PROVIDER = "groq"
+
+
+def _grading_key_allowed():
+    return (os.environ.get("AE_ALLOW_GRADING_KEY") or "").strip() == "1"
 
 
 def _from_env(provider):
@@ -41,7 +49,13 @@ def resolve(key_provider=None, want=None):
     provider. `credentials` is a dict of the values the engine needs for that provider.
     """
     order = (want,) if want else PREFERENCE
+    refused = []
     for provider in order:
+        if provider == GRADING_KEY_PROVIDER and not _grading_key_allowed():
+            refused.append("groq is the key that grades student answers on the live platform, so "
+                           "the engine does not spend its quota (set AE_ALLOW_GRADING_KEY=1 to "
+                           "override, or supply a gemini key)")
+            continue
         key = None
         if key_provider is not None:
             try:
@@ -75,12 +89,19 @@ def resolve(key_provider=None, want=None):
                 return None, {}, "cloudflare needs an account id (key_provider('cloudflare_account_id') or CF_ACCOUNT_ID)"
         return provider, creds, "credential for %s supplied by %s" % (
             provider, "the caller" if key_provider is not None else "the environment")
-    return None, {}, "no provider credential was supplied by the caller or found in the environment"
+    reason = "no provider credential was supplied by the caller or found in the environment"
+    if refused:
+        reason += "; " + "; ".join(refused)
+    return None, {}, reason
 
 
 def install(provider, creds):
     """Put the credentials where the engine's provider client reads them, and return a restore fn."""
     saved = {}
+    # pin the provider as well: the pipeline's own brief stage asks for a call without naming
+    # one, and an unpinned environment sent that call to the keyless route
+    saved["AE_PROVIDER"] = os.environ.get("AE_PROVIDER")
+    os.environ["AE_PROVIDER"] = provider
     model_var = MODEL_ENV[provider]
     saved[model_var] = os.environ.get(model_var)
     os.environ[model_var] = creds["model"]

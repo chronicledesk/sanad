@@ -66,11 +66,104 @@ def _space(provider):
         _LAST[0] = time.time()
 
 
+def _default_provider():
+    """Which provider to use when the caller did not name one.
+
+    A credential sitting in the environment is the deployment saying it means to use that
+    provider, so a key plus a model id outranks the keyless route. Defaulting to "free" while
+    holding a Groq key and a Groq model id sent the first live run to a public endpoint that
+    answered with a dead alias (2026-12-16).
+    """
+    explicit = (os.environ.get("AE_PROVIDER") or "").strip().lower()
+    if explicit:
+        return explicit
+    # gemini first: groq is the key the live platform grades student answers with, and the
+    # engine must not sit on that quota (main 2026-12-16 13:54)
+    if os.environ.get("GEMINI_API_KEY") and os.environ.get("AE_GEMINI_MODEL"):
+        return "gemini"
+    if os.environ.get("CF_API_TOKEN") and os.environ.get("CF_ACCOUNT_ID") and os.environ.get("AE_CF_MODEL"):
+        return "cloudflare"
+    if os.environ.get("GROQ_API_KEY") and os.environ.get("AE_GROQ_MODEL"):
+        return "groq"
+    return "free"
+
+
+GRADING_KEY_PROVIDER = "groq"
+
+
+def grading_key_allowed():
+    """Groq is the key that grades student answers on the live platform.
+
+    One deck attempt spends most of a day of that quota, so the engine refuses it unless the
+    deployment says, explicitly, that this key is not the grading one (main 2026-12-16 13:54).
+    """
+    return (os.environ.get("AE_ALLOW_GRADING_KEY") or "").strip() == "1"
+
+
+def _duration(text):
+    """'7.66s', '1m2.4s', '900ms', '2' -> seconds."""
+    t = str(text or "").strip().lower()
+    if not t:
+        return None
+    try:
+        return float(t)
+    except ValueError:
+        pass
+    total, found = 0.0, False
+    for num, unit in re.findall(r"([0-9]*\.?[0-9]+)\s*(ms|s|m|h)", t):
+        found = True
+        n = float(num)
+        total += {"ms": n / 1000.0, "s": n, "m": n * 60, "h": n * 3600}[unit]
+    return total if found else None
+
+
+def _retry_after(exc, body=""):
+    """Seconds the provider itself asked us to wait, from its headers or its body.
+
+    A per-minute cap cannot be crossed by retrying in two seconds: Groq sends `Retry-After`
+    and `x-ratelimit-reset-*`, and its 429 body says "try again in 7.35s". Read all of them
+    and take the longest, because the shortest one re-hits the same window (2026-12-16: five
+    fast retries could not ride out the cap and a live run died on it).
+    """
+    hints = []
+    headers = getattr(exc, "headers", None)
+    if headers is not None:
+        for name in ("Retry-After", "retry-after", "x-ratelimit-reset-requests",
+                     "x-ratelimit-reset-tokens"):
+            try:
+                value = headers.get(name)
+            except Exception:                                   # noqa: BLE001
+                value = None
+            if value:
+                hints.append(_duration(value))
+    if body:
+        m = re.search(r"try again in\s*([0-9.]+)\s*(ms|s|m)?", body, re.I)
+        if m:
+            n = float(m.group(1))
+            unit = (m.group(2) or "s").lower()
+            hints.append(n / 1000.0 if unit == "ms" else n * 60 if unit == "m" else n)
+        m = re.search(r"Retry after (\d+)", body)
+        if m:
+            hints.append(float(m.group(1)))
+    hints = [h for h in hints if h and h > 0]
+    return max(hints) if hints else None
+
+
 def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
          provider=None, attempts=5, timeout=180):
-    provider = provider or os.environ.get("AE_PROVIDER", "free")
+    provider = provider or _default_provider()
+    if provider == GRADING_KEY_PROVIDER and not grading_key_allowed():
+        raise LLMError("GRADING_KEY_REFUSED: groq is the key that grades student answers on the "
+                       "live platform, so this engine does not spend its quota; supply a gemini "
+                       "key (AE_PROVIDER=gemini) or set AE_ALLOW_GRADING_KEY=1 to override")
     last = None
-    for attempt in range(1, attempts + 1):
+    # a rate limit is waiting, not failing: the run waits on the provider's own advice until
+    # this budget is gone, then stops with a reason the host can act on
+    rate_budget = float(os.environ.get("AE_RATE_BUDGET", "600"))
+    waited = 0.0
+    attempt = 0
+    while True:
+        attempt += 1
         _space(provider)
         t0 = time.time()
         try:
@@ -196,10 +289,7 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 body = exc.read().decode("utf-8", "ignore")
             except Exception:  # noqa: BLE001
                 pass
-            wait = None
-            m = re.search(r"Retry after (\d+)", body)
-            if m:
-                wait = int(m.group(1)) + 3
+            advised = _retry_after(exc, body)
             last = LLMError("HTTP %s: %s" % (exc.code, body[:160]))
             _record(stage=stage, section=section, provider=provider, attempt=attempt,
                     latency_s=round(time.time() - t0, 2), prompt_tokens=0, completion_tokens=0,
@@ -212,28 +302,44 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
             if exc.code == 413 or "PAYLOAD_TOO_LARGE" in body:
                 # a too-long prompt is permanent: retrying five times just burns the budget
                 raise LLMError("PROMPT_TOO_LONG: the request was over the free route's 16,000-character limit")
+            if exc.code == 429 or "rate_limit" in body.lower():
+                # a per-minute cap is waiting, not failing. Five fast retries cannot cross a
+                # 60-second window: sleep what the provider asked for, and keep going until the
+                # run's rate budget is gone (2026-12-16: a live run died here at 42 calls)
+                wait = advised if advised else 20.0
+                wait = max(1.0, min(float(wait), 90.0))
+                if waited + wait > rate_budget:
+                    raise LLMError("RATE_LIMITED: %s (waited %.0fs of the %.0fs rate budget)"
+                                   % ((body[:120] or "HTTP 429"), waited, rate_budget))
+                _record(stage=stage, section=section, provider=provider, attempt=attempt,
+                        latency_s=round(time.time() - t0, 2), prompt_tokens=0,
+                        completion_tokens=0, cost_usd=0.0, ok=False,
+                        error="RATE_LIMITED wait %.1fs" % wait)
+                time.sleep(wait)
+                waited += wait
+                continue
             if "FREE_LIMIT" in body or exc.code == 402:
                 # a 402 is usually the daily cap, but right after a reset it can be a
                 # momentary throttle: one short retry, then give up (2026-12-13 03:03)
-                # the free route throttles intermittently even after the daily reset, and a
-                # retry a few seconds later goes through: keep trying, then give up
                 if attempt < attempts:
-                    # the route now spaces replies 45 seconds apart and counts every attempt, so a
+                    # the route spaces replies 45 seconds apart and counts every attempt, so a
                     # flat 5s retry can never land: honour its Retry-after, else wait the window
-                    # (every 402 at the new spacing used to burn all five attempts, 2026-12-15)
-                    time.sleep(wait if wait else 46)
+                    time.sleep(advised if advised else 46)
                     continue
                 raise LLMError("FREE_LIMIT: %s" % body[:120])
             if attempt < attempts:
-                time.sleep(wait if wait else min(2 ** attempt, 20))
-        except Exception as exc:  # noqa: BLE001
+                time.sleep(advised if advised else min(2 ** attempt, 20))
+                continue
+            raise last
+        except Exception as exc:
             last = exc
             _record(stage=stage, section=section, provider=provider, attempt=attempt,
                     latency_s=round(time.time() - t0, 2), prompt_tokens=0, completion_tokens=0,
                     cost_usd=0.0, ok=False, error="%s: %s" % (type(exc).__name__, exc))
             if attempt < attempts:
                 time.sleep(min(2 ** attempt, 20))
-    raise LLMError("call failed after %d attempts (%s): %s" % (attempts, stage, last))
+                continue
+            raise LLMError("call failed after %d attempts (%s): %s" % (attempts, stage, last))
 
 
 def parse_json(text):

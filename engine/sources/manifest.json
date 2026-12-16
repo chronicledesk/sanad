@@ -1,0 +1,163 @@
+[
+  {
+    "id": "mayo",
+    "title": "Mayo Clinic — ACL injury: symptoms and causes",
+    "url": "https://www.mayoclinic.org/diseases-conditions/acl-injury/symptoms-causes/syc-20350738",
+    "file": "mayo-acl.md",
+    "authors": "Mayo Clinic Staff"
+  },
+  {
+    "id": "mayo-tx",
+    "title": "Mayo Clinic — ACL injury: diagnosis and treatment",
+    "url": "https://www.mayoclinic.org/diseases-conditions/acl-injury/diagnosis-treatment/drc-20350744",
+    "file": "mayo-treatment.md",
+    "authors": "Mayo Clinic Staff"
+  },
+  {
+    "id": "statpearls",
+    "title": "StatPearls (NCBI Bookshelf) — Anterior Cruciate Ligament Knee Injury",
+    "url": "https://www.ncbi.nlm.nih.gov/books/NBK499848/",
+    "file": "statpearls-acl.md",
+    "authors": "StatPearls Publishing, NCBI Bookshelf"
+  },
+  {
+    "id": "physiopedia",
+    "title": "Physiopedia — Anterior Cruciate Ligament (ACL) Rehabilitation",
+    "url": "https://www.physio-pedia.com/Anterior_Cruciate_Ligament_(ACL)_Rehabilitation",
+    "file": "physiopedia-rehab.md",
+    "authors": "Physiopedia contributors"
+  },
+  {
+    "id": "pmc-milestones",
+    "title": "ACL Reconstruction Rehabilitation: Criterion-Based Milestones (PMC, 2021)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9460090/",
+    "file": "pmc-milestones.md",
+    "authors": "Hunter-Giordano A, et al. (2021)"
+  },
+  {
+    "id": "pmc-principles",
+    "title": "Contemporary Principles for Postoperative Rehabilitation and Return to Sport (PMC, 2022)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8811493/",
+    "file": "pmc-principles.md",
+    "authors": "Badawy CR, Jan K, Beck EC, et al. (2022)"
+  },
+  {
+    "id": "pmc-review",
+    "title": "Rehabilitation After ACL Injury: Review of Current Literature (PMC, 2022)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9107547/",
+    "file": "pmc-review.md",
+    "authors": "Rehabilitation After ACL Injury review (PMC, 2022)"
+  },
+  {
+    "id": "pmc-criterion",
+    "title": "Post-operative Criterion Based Rehabilitation of ACL Repairs (PMC)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6063063/",
+    "file": "pmc-criterion.md",
+    "authors": "Int J Sports Phys Ther, clinical commentary"
+  },
+  {
+    "id": "aspetar",
+    "title": "Aspetar clinical practice guideline on rehabilitation after ACL reconstruction (BJSM, 2023)",
+    "url": "https://bjsm.bmj.com/content/57/9/500",
+    "file": "aspetar-cpg.md",
+    "authors": "Kotsifaki R, Korakakis V, King E, et al. (2023)"
+  },
+  {
+    "id": "panther",
+    "title": "Return to Sport After ACL Injury: Panther Symposium ACL Injury Return to Sport Consensus Group (2020)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7328222/",
+    "file": "panther-rts.md",
+    "authors": "Meredith SJ, Rauer T, Chmielewski TL, et al. (2020)"
+  },
+  {
+    "id": "nmes",
+    "title": "Utility of Neuromuscular Electrical Stimulation to Preserve Quadriceps Muscle Fiber Size After ACL Injury and Reconstruction: RCT (2020)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7775613/",
+    "file": "nmes-rct.md",
+    "authors": "Toth MJ, Tourville TW, Voigt TB, et al. (2020)"
+  },
+  {
+    "id": "secondary-injury",
+    "title": "Risk of Secondary Injury in Younger Athletes After ACL Reconstruction: Systematic Review and Meta-analysis (2016)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5501245/",
+    "file": "secondary-injury.md",
+    "authors": "Wiggins AJ, Grandhi RK, Schneider DK, et al. (2016)"
+  },
+  {
+    "id": "nmt-prevention",
+    "title": "Team Approach: Neuromuscular Training for Primary and Secondary Prevention of ACL Injury (2024)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11236273/",
+    "file": "nmt-prevention.md",
+    "authors": "Inclan PM, Hicks JJ, Retzky JS, et al. (2024)"
+  },
+  {
+    "id": "prehab",
+    "title": "Effects of 4 Weeks Preoperative Exercise on Knee Extensor Strength After ACL Reconstruction (2015)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4616071/",
+    "file": "prehab-rct.md",
+    "authors": "Kim DK, Hwang JH, Park WH (2015)"
+  },
+  {
+    "id": "graft-meta",
+    "title": "Bone-Patellar Tendon-Bone Versus Hamstring Autografts for ACL Reconstruction: Meta-analysis (2006)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1450040/",
+    "file": "graft-meta.md",
+    "authors": "Biau DJ, Tournoux C, Katsahian S, et al. (2006)"
+  },
+  {
+    "id": "rts-testing",
+    "title": "Return to Sport After ACL Reconstruction: Strength and Functionality Testing (2021)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11887908/",
+    "file": "rts-testing.md",
+    "authors": "Padanilam SJ, Dayton SR, Jarema R, et al. (2021)"
+  },
+  {
+    "id": "aclrsi",
+    "title": "ACL-RSI Scores Over Time After ACL Reconstruction: Systematic Review with Meta-analysis (2024)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11061071/",
+    "file": "acl-rsi.md",
+    "authors": "Sell TC, Zerega R, King V, et al. (2024)"
+  },
+  {
+    "id": "ohsu",
+    "title": "OHSU Rehab Services Best Practice Guidelines: ACL Reconstruction Protocol (Feb 2024)",
+    "url": "https://www.ohsu.edu/sites/default/files/2024-02/OHSU-Rehab-Protocols-ACL-Feb2024.pdf",
+    "file": "ohsu-protocol.md",
+    "authors": "Oregon Health & Science University Rehabilitation (2024)"
+  },
+  {
+    "id": "triservice",
+    "title": "Tri-Service Post-Operative Rehabilitation Guidelines: ACL Reconstruction (May 2020)",
+    "url": "https://www.somos.org/assets/RehabilitationGuidelines/Anterior%20Cruciate%20Ligament%20Reconstruction%20Rehabilitation%20%28MAY%202020%29%20-%20Final.pdf",
+    "file": "triservice-protocol.md",
+    "authors": "Uniformed Services University / SOMOS (2020)"
+  },
+  {
+    "id": "stiffness",
+    "title": "Incidence and Risk Factors of Joint Stiffness After ACL Reconstruction (2020)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7227360/",
+    "file": "joint-stiffness.md",
+    "authors": "Wang B, Zhong JL, Xu XH, et al. (2020)"
+  },
+  {
+    "id": "ami",
+    "title": "Arthrogenic Muscle Inhibition After ACL Reconstruction: Scoping Review of Interventions (2018)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6579490/",
+    "file": "arthrogenic-inhibition.md",
+    "authors": "Palmieri-Smith RM, et al. (2018)"
+  },
+  {
+    "id": "ami-cohort",
+    "title": "Incidence and Risk Factors for Arthrogenic Muscle Inhibition in the Early Postoperative Period After ACL Reconstruction (SANTI cohort)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12835510/",
+    "file": "ami-cohort.md",
+    "authors": "SANTI Study Group (2025)"
+  },
+  {
+    "id": "rtr",
+    "title": "The Latest Guidance on Return to Run After ACL Reconstruction (Aspetar Sports Medicine Journal)",
+    "url": "https://journal.aspetar.com/en/journals/volume-12-targeted-topic-rehabilitation-after-acl-injury/the-latest-guidance-on-return-to-run-after-acl-reconstruction",
+    "file": "return-to-run.md",
+    "authors": "Aspetar Sports Medicine Journal"
+  }
+]

@@ -79,8 +79,12 @@ def collect(run, st):
     if getattr(run, "holes", None) is not None:
         st["holes"] = run.holes
     st["stages"].extend(run.log)
-    st["llm_calls"].extend(providers.LOG)
-    providers.LOG.clear()
+    # the provider log is kept: the module counts a run's calls from it, and clearing it here
+    # made that count, and the call cap built on it, read zero after the first step
+    # (2026-12-16: a live run reached 42 calls with a cap of 40 in force)
+    mark = int(st.get("_log_mark") or 0)
+    st["llm_calls"].extend(providers.LOG[mark:])
+    st["_log_mark"] = len(providers.LOG)
 
 
 def render(pptx_path, outdir):

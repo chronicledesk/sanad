@@ -34,7 +34,68 @@ r = generate("إعادة التأهيل بعد جراحة إعادة بناء ا
              key_provider=get_key)
 open("/tmp/deck.pptx", "wb").write(r["pptx"])
 ```
-`r` also carries `reason`, `calls`, `seconds`, `slides`, `review` and `flagged`.
+`r` also carries `reason`, `calls`, `tokens`, `by_stage`, `seconds`, `slides`, `review` and
+`flagged`.
+
+`generate()` (and the job body) also takes a structured brief, which costs no model call:
+
+```json
+{"brief": {"course": "...", "topic": "...", "slide_range": [10, 12], "language": "ar"}}
+```
+
+## Which provider it may spend
+The engine goes to **gemini first**, then cloudflare, then groq. Groq is the key the live
+platform grades student answers with, and one deck attempt spends most of a day of that quota,
+so the module refuses it unless the deployment says this key is not the grading one:
+
+```
+AE_PROVIDER=gemini          # or leave unset: gemini is chosen when its key and model id exist
+AE_ALLOW_GRADING_KEY=1      # only if this groq key is not the grading key
+```
+
+Without a usable provider the job fails with a plain reason naming what is missing, rather
+than spending a quota it should not touch.
+
+## What a deck costs
+Measured on a real eight-section deck, with the model replayed so the count is the engine's
+own state machine (`python3 qa/callcount_test.py`): **14 provider calls** for a structured
+brief, 15 for a sentence brief (one call turns the sentence into fields). Ten sections land at
+about 18. The calls are:
+
+| stage | calls | note |
+| --- | --- | --- |
+| brief | 0 or 1 | 0 when the payload carries the fields |
+| plan | 1 | up to 3 if the plan check rejects it |
+| sources | 0 | open-access fetch, no model |
+| material | 1 per 3 sections | `AE_BATCH` |
+| phases | 0 | read out of the protocol text by regex |
+| design | 1 per 2 sections | `AE_DESIGN_BATCH` |
+| review | 2 per 3 sections | two independent votes per section, always |
+| rewrite / recheck | 1 per rejected section / 2 per 3 rewritten | only when the critic rejects |
+
+A rewrite round on every section adds roughly one call per section plus a recheck batch.
+
+## Tokens and limits per call
+`AE_PLAN_TOKENS` 1800, `AE_MATERIAL_TOKENS` 1500, `AE_DESIGN_TOKENS` 2000, `AE_CRITIC_TOKENS`
+900 per section in a review call. A real run used at most 443 completion tokens for a material
+batch and 459 for a design call, so these are ceilings, not targets.
+
+## When the provider says slow down
+A 429 is treated as waiting, not failing. The module reads the wait the provider itself asks
+for (`Retry-After`, `x-ratelimit-reset-*`, or the "try again in 7.35s" in the body), sleeps it,
+and retries until the run's own rate budget is gone:
+
+```
+AE_RATE_BUDGET=600          # seconds a single call may spend waiting, then it stops with RATE_LIMITED
+```
+
+A per-minute cap is crossed by waiting, not by five fast retries: a live run died at 42 calls
+on exactly that (2026-12-16).
+
+## What the job status reports
+`status`, `reason`, `slides`, `provider`, `review`, `flagged`, and now `calls`, `tokens`
+(`prompt`, `completion`), `by_stage` and `seconds`, so one deck's real cost against a daily
+limit is data rather than an estimate.
 
 ## What not to touch
 `out/` and `sources_*` are working directories the engine creates per run. The module gives each

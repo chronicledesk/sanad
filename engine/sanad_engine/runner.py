@@ -21,6 +21,8 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
              keep_workdir=False):
     """Run the pipeline for one brief.
 
+    brief_text   : the student's sentence, or a structured brief (a dict, or JSON text) carrying
+                   course, topic, slide_range and language. A structured brief costs no call.
     key_provider : optional callable(provider_name) -> key, how Sanad supplies a rotated key.
     provider     : force "groq" | "gemini" | "cloudflare" | "free"; default is auto.
     max_calls    : hard cap on provider calls this run (default AE_MAX_CALLS or 60).
@@ -33,7 +35,8 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     deadline_s = int(deadline_s or os.environ.get("AE_DEADLINE_S") or 900)
     workdir = os.path.abspath(tempfile.mkdtemp(prefix="ae-job-"))
     result = {"ok": False, "reason": "", "pptx": None, "pdf": None, "slides": 0,
-              "review": None, "flagged": [], "provider": None, "calls": 0, "seconds": 0.0}
+              "review": None, "flagged": [], "provider": None, "calls": 0, "seconds": 0.0,
+              "tokens": {"prompt": 0, "completion": 0}, "by_stage": {}}
 
     chosen, creds, why = providers_env.resolve(key_provider=key_provider, want=provider)
     if chosen is None:
@@ -52,7 +55,7 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     started = time.monotonic()
     pipeline.STATE_DIR = pipeline.OUT = workdir
     try:
-        brief = pipeline.brief_from_text(brief_text)
+        brief = pipeline.brief_from_payload(brief_text) or pipeline.brief_from_text(brief_text)
         st = {"id": brief["id"], "brief": brief, "provider": chosen,
               "stages": [], "llm_calls": [], "timings": {}, "holes": []}
         pipeline.save(st)
@@ -101,8 +104,21 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     except Exception as exc:
         result["reason"] = "%s: %s" % (type(exc).__name__, str(exc)[:160])
     finally:
-        result["calls"] = max(0, len(providers.LOG) - mark)
+        spent = providers.LOG[mark:]
+        result["calls"] = len(spent)
+        result["tokens"] = {
+            "prompt": sum(int(row.get("prompt_tokens") or 0) for row in spent),
+            "completion": sum(int(row.get("completion_tokens") or 0) for row in spent),
+        }
+        by_stage = {}
+        for row in spent:
+            key = row.get("stage") or "?"
+            by_stage[key] = by_stage.get(key, 0) + 1
+        result["by_stage"] = by_stage
         result["seconds"] = round(time.monotonic() - started, 1)
+        # this run's rows are already counted and copied into the state; drop them so a
+        # long-lived worker does not accumulate every job's log
+        del providers.LOG[:mark]
         restore()
         pipeline.STATE_DIR, pipeline.OUT = previous_dir, previous_out
         if not keep_workdir:

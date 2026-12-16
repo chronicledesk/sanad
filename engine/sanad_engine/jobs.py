@@ -30,7 +30,10 @@ class Registry:
             self.store.update(job_id, status="done" if res["ok"] else "failed",
                               reason=res["reason"], slides=res["slides"], review=res["review"],
                               flagged=res["flagged"], provider=res["provider"],
-                              calls=res["calls"], seconds=res["seconds"])
+                              calls=res["calls"], seconds=res["seconds"],
+                              # what the deck actually cost against a daily limit is data,
+                              # not an estimate (main 2026-12-16 13:36)
+                              tokens=res.get("tokens"), by_stage=res.get("by_stage"))
         except Exception as exc:                       # a worker thread must never die silently
             try:
                 self.store.update(job_id, status="failed",
@@ -50,7 +53,9 @@ class Registry:
         try:
             self.store.create(job_id, {"status": "running", "reason": "", "slides": 0,
                                        "review": None, "flagged": [], "provider": None,
-                                       "calls": 0, "seconds": 0.0})
+                                       "calls": 0, "seconds": 0.0,
+                                       "tokens": {"prompt": 0, "completion": 0},
+                                       "by_stage": {}})
         except Exception:
             self.store.release()
             raise

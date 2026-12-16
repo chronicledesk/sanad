@@ -49,8 +49,16 @@ def create_app(registry=None, key_provider=None, secret_env="AE_SHARED_SECRET",
                     payload = json.loads(raw.decode("utf-8") or "{}")
                 except ValueError:
                     return _json(start_response, "400 Bad Request", {"ok": False, "reason": "body is not JSON"})
-                brief = (payload.get("brief") or "").strip()
-                if len(brief) < 8:
+                brief = payload.get("brief")
+                if isinstance(brief, dict):
+                    # a structured brief (course, topic, slide_range, language): the run reads
+                    # the fields instead of spending a call to turn a sentence back into them
+                    brief = dict(brief)
+                elif isinstance(brief, str):
+                    brief = brief.strip()
+                else:
+                    brief = ""
+                if not brief or (isinstance(brief, str) and len(brief) < 8):
                     return _json(start_response, "400 Bad Request",
                                  {"ok": False, "reason": "brief is missing or too short"})
                 try:
