@@ -9,7 +9,6 @@ import io
 import json
 import os
 import secrets
-import threading
 import time
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
