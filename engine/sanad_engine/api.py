@@ -22,8 +22,11 @@ def _json(start_response, status, payload):
 
 
 def create_app(registry=None, key_provider=None, secret_env="AE_SHARED_SECRET",
-               max_calls=None, deadline_s=None):
-    registry = registry or Registry(max_calls=max_calls or 60, deadline_s=deadline_s or 900)
+               max_calls=None, deadline_s=None, job_store=None):
+    """job_store: optional host-supplied store (see stores.py) so state survives a restart and
+    is shared across gunicorn workers. Defaults to the in-memory store."""
+    registry = registry or Registry(max_calls=max_calls or 60, deadline_s=deadline_s or 900,
+                                    store=job_store)
 
     def app(environ, start_response):
         path = environ.get("PATH_INFO", "")

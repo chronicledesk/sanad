@@ -148,11 +148,23 @@ Run it once, look at the deck, and check `calls` against your own provider dashb
    restart cannot turn a finished job into a 404. The module's job table is memory-only with a
    one-hour TTL and is not a store of record.
 
-   **Known limitation, not yet fixed in this archive:** the registry is per process. Under two
-   gunicorn workers a poll can land on the worker that does not hold the job (404) and two
-   submissions can start two runs. Until a pluggable `job_store` ships, the host's workaround is
-   the one agreed: submit one job at a time, retry a missed poll, and expect the 404 to be a
-   routing artefact rather than a lost run.
+   **Fixed in this archive:** `create_app(key_provider=..., job_store=...)` takes a host store, so
+   job records and produced bytes live where the host wants them and every worker sees the same
+   job. The in-memory table stays as the default for a single process. A store is any object with
+   six methods, documented in `sanad_engine/stores.py`:
+
+   ```
+   claim() -> bool              # atomic across processes; the one-run rule
+   release()
+   create(job_id, meta)
+   update(job_id, **fields)
+   get(job_id) -> dict | None
+   put_file(job_id, kind, blob) / get_file(job_id, kind) -> bytes | None
+   ```
+
+   In Postgres, `claim` is `INSERT ... ON CONFLICT DO NOTHING` on a single-row lock table or
+   `pg_try_advisory_lock`; the rest are one row per job with two `bytea` columns. The module only
+   ever calls those six methods, so nothing else needs to match.
 5. The exact provider you want pinned, if you want one (`AE_PROVIDER`).
 
 ## 8. Not included, on purpose

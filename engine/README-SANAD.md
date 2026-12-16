@@ -14,7 +14,11 @@ Everything the module needs to run is in this archive. The integration spec is
 ## Mount
 ```python
 from sanad_engine import create_app
-ae_app = create_app(key_provider=get_key)     # get_key(provider_name) -> key or None
+ae_app = create_app(key_provider=get_key, job_store=my_store)
+# get_key(name) answers for "groq", "groq_model", "gemini", "gemini_model",
+#   "cloudflare", "cloudflare_model", "cloudflare_account_id"; None for anything else.
+# my_store: optional, six methods documented in sanad_engine/stores.py, so job state can live in
+#   your own table instead of the process. Omit it for a single worker.
 # werkzeug.middleware.dispatcher.DispatcherMiddleware(app.wsgi_app, {"/internal/assignment-engine": ae_app})
 ```
 
