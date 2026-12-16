@@ -817,6 +817,29 @@ def _mount_assignment_engine():
     try:
         from sanad_engine import create_app as _engine_app
         from werkzeug.middleware.dispatcher import DispatcherMiddleware
+        # The pipeline reads a few files relative to its own root (sources/manifest.json),
+        # so a run happens with the engine root as the working directory. The student app
+        # itself only ever touches absolute paths, and the change is undone when the run ends.
+        try:
+            import sanad_engine.runner as _runner
+            if not getattr(_runner.generate, "_sanad_cwd", False):
+                _orig_generate = _runner.generate
+
+                def _generate_in_engine(*a, **kw):
+                    old_cwd = os.getcwd()
+                    try:
+                        os.chdir(str(root))
+                        return _orig_generate(*a, **kw)
+                    finally:
+                        try:
+                            os.chdir(old_cwd)
+                        except Exception:
+                            pass
+
+                _generate_in_engine._sanad_cwd = True
+                _runner.generate = _generate_in_engine
+        except Exception:
+            pass
         engine = _engine_app(key_provider=_engine_key)
         routes = {"/ae-2f8d41": engine}
         try:                                  # temporary proof hook, removed after the run
