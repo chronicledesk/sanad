@@ -1,0 +1,79 @@
+[
+ {
+  "key": "knee-en",
+  "file": "assets/knee-en-white-pad.png",
+  "title": "Knee diagram (English labels)",
+  "author": "Mysid",
+  "licence": "public domain",
+  "licence_url": "https://commons.wikimedia.org/wiki/Template:PD-self",
+  "file_page": "https://commons.wikimedia.org/wiki/File:Knee_diagram.svg",
+  "verified": "2026-12-10"
+ },
+ {
+  "key": "knee-ar",
+  "file": "assets/knee-ar-white-pad.png",
+  "title": "Knee diagram (Arabic labels)",
+  "author": "Mysid (translation: Wikimedia Commons contributors)",
+  "licence": "public domain",
+  "licence_url": "https://commons.wikimedia.org/wiki/Template:PD-self",
+  "file_page": "https://commons.wikimedia.org/wiki/File:Knee_diagram-ar.svg",
+  "verified": "2026-12-10"
+ },
+ {
+  "key": "injury-mechanism",
+  "file": "assets/injury-mechanism.jpg",
+  "title": "Non-contact ACL injury mechanism",
+  "author": "Lam MH, Fong DTP, Yung PSH, Ho EPY, Chan WY, Chan KM",
+  "licence": "CC BY-SA 2.0",
+  "licence_url": "https://creativecommons.org/licenses/by-sa/2.0/",
+  "file_page": "https://commons.wikimedia.org/wiki/File:ACLI_14.jpg",
+  "verified": "2026-12-10"
+ },
+ {
+  "key": "surgery-arthroscopy",
+  "file": "assets/surgery-arthroscopy.jpg",
+  "title": "Arthroscopic ACL reconstruction",
+  "author": "Lam MH, Fong DTP, Yung PSH, Ho EPY, Chan WY, Chan KM",
+  "licence": "CC BY-SA 2.0",
+  "licence_url": "https://creativecommons.org/licenses/by-sa/2.0/",
+  "file_page": "https://commons.wikimedia.org/wiki/File:ACLI_12.jpg",
+  "verified": "2026-12-10"
+ },
+ {
+  "key": "slr",
+  "file": "assets/slr-clean-pad.png",
+  "title": "Straight leg raise",
+  "author": "BruceBlaus",
+  "licence": "CC BY-SA 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "file_page": "https://commons.wikimedia.org/wiki/File:Exercise_Straight_Leg_Raises.png",
+  "verified": "2026-12-10"
+ },
+ {
+  "key": "oa-knee",
+  "file": "assets/oa-knee.jpg",
+  "title": "Knee osteoarthritis radiograph",
+  "author": "James Heilman MD",
+  "licence": "CC BY-SA 3.0",
+  "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "file_page": "https://commons.wikimedia.org/wiki/File:Osteoarthritis_left_knee.jpg",
+  "verified": "2026-12-10"
+ },
+ {
+  "key": "tka-xray",
+  "file": "assets/img/tka-xray.jpg",
+  "title": "Annotated radiograph of a knee prosthesis showing component overhang",
+  "author": "Manjunath Ramappa and Andrew Port",
+  "licence": "CC BY 2.0",
+  "licence_url": "https://creativecommons.org/licenses/by/2.0/",
+  "file_page": "https://commons.wikimedia.org/wiki/File:X-ray_of_knee_prosthesis_with_overhang,_annotated.jpg",
+  "verified": "2026-12-11",
+  "topics": [
+   "المفصل الصناعي",
+   "الغرسة",
+   "مكونات",
+   "prosthesis",
+   "implant"
+  ]
+ }
+]

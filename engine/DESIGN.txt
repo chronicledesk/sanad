@@ -1,0 +1,40 @@
+ASSIGNMENT ENGINE (prototype) — brief in, reviewed deck out
+
+Files
+  run.py         stage runner, resumable: --stage plan|material|write|proofread|review1|rewrite|review2|assemble
+  engine.py      the five stages and their prompts
+  checks.py      the acceptance checks that actually run (no model opinion)
+  providers.py   provider adapter: free keyless (Pollinations) or gemini (GEMINI_API_KEY)
+  assemble.py    PPTX assembly, RTL, server-written headings
+  gate_demo.py   instant proof that each gate rejects damaged input
+  sources/       four fetched pages with URLs, used as the only evidence base
+
+Stages and gates
+  1 plan       brief -> 8 sections, objectives, rubric (weights sum 100), English retrieval keys
+               gate: schema, 6..9 sections, unique short Arabic titles, weights = 100, every section has goal + 2 must_cover
+  2 material   per section: 3 to 4 claims, each with a verbatim English quote from a fetched page
+               gate: the quote must appear word for word in that source, and every number in the Arabic claim must be in the quote window
+  3 write      one call per section (batched only because the free tier allows 1 call / 45 s)
+               gate: 250..450 chars, 3..5 bullets, Arabic share >= 0.80, no heading or ordinal, no em/en dash,
+                     no Latin outside the glossary, no number outside that section's verified claims, no mixed direction
+  4 proofread  one language pass; a correction is accepted only if it does not add gate issues
+  5 review     critic scores every section on the rubric and can reject with blockers; rejected sections are
+               rewritten once in a single batch with the blockers quoted, then re-scored
+               gate: verdict accept, no blockers, weighted rubric score >= 7.0, plus a deck audit (duplicate
+                     sentences, missing sections)
+
+Measured on this assignment (8 sections, 12 slides)
+  plan 61 s | material 107 s | write 99 s | proofread ~55 s | review round 1 57 s | rewrite 56 s | review round 2 54 s
+  14 model calls, 8 successful, 10,858 prompt + 5,451 completion tokens
+  paid price at Gemini 3.8 Flash ($0.75 in / $3.75 out per 1M, list price read 2026-12-10): $0.029 per assignment
+  (the two critic calls that timed out are not in that count; budget $0.04 to $0.05 per assignment)
+
+Why it is slow on the free path
+  Pollinations anonymous tier: one reply every 45 seconds per IP, so calls serialise and sections are batched.
+  A Gemini API key on the free tier removes the gap and lets stage 3 run one call per section concurrently.
+
+How it plugs into the site later
+  The site already has the right shape after the page fix: server owns structure, model fills slots, a gate decides.
+  A student submits a brief, the job record carries the same five stage states, and each stage writes its
+  accepted output to the job before the next one starts, so a failed review blocks delivery instead of shipping.
+  The assembler is swappable: the same approved bodies feed a DOCX assembler for the research path, no new model calls.

@@ -1,0 +1,110 @@
+"""One brief in, one assembled deck out, under a ceiling the module enforces itself.
+
+The stage machine is the existing engine (make.next_step / make.run_step); this module drives it
+in-process, in a throwaway working directory, and returns the file as bytes. The service filesystem
+is ephemeral, so nothing outside this call ever depends on a path.
+"""
+import os
+import shutil
+import tempfile
+import time
+
+import providers
+from . import providers_env
+
+
+class _Budget(Exception):
+    pass
+
+
+def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadline_s=None,
+             keep_workdir=False):
+    """Run the pipeline for one brief.
+
+    key_provider : optional callable(provider_name) -> key, how Sanad supplies a rotated key.
+    provider     : force "groq" | "gemini" | "cloudflare" | "free"; default is auto.
+    max_calls    : hard cap on provider calls this run (default AE_MAX_CALLS or 60).
+    deadline_s   : hard wall-clock bound (default AE_DEADLINE_S or 900).
+
+    Returns a dict: ok, reason, pptx (bytes), pdf (bytes or None), slides, review, flagged,
+    provider, calls, seconds. It never raises for a pipeline failure.
+    """
+    max_calls = int(max_calls or os.environ.get("AE_MAX_CALLS") or 60)
+    deadline_s = int(deadline_s or os.environ.get("AE_DEADLINE_S") or 900)
+    workdir = tempfile.mkdtemp(prefix="ae-job-")
+    result = {"ok": False, "reason": "", "pptx": None, "pdf": None, "slides": 0,
+              "review": None, "flagged": [], "provider": None, "calls": 0, "seconds": 0.0}
+
+    chosen, creds, why = providers_env.resolve(key_provider=key_provider, want=provider)
+    if chosen is None:
+        if provider == "free" or (provider is None and os.environ.get("AE_ALLOW_KEYLESS") == "1"):
+            chosen, creds, why = "free", {}, "keyless route"
+        else:
+            result["reason"] = "provider not configured: %s" % why
+            shutil.rmtree(workdir, ignore_errors=True)
+            return result
+    result["provider"] = chosen
+
+    import make as pipeline
+    previous_dir, previous_out = pipeline.STATE_DIR, pipeline.OUT
+    restore = providers_env.install(chosen, creds) if creds else (lambda: None)
+    mark = len(providers.LOG)
+    started = time.monotonic()
+    pipeline.STATE_DIR = pipeline.OUT = workdir
+    try:
+        brief = pipeline.brief_from_text(brief_text)
+        st = {"id": brief["id"], "brief": brief, "provider": chosen,
+              "stages": [], "llm_calls": [], "timings": {}, "holes": []}
+        pipeline.save(st)
+        sources = {}
+        while True:
+            if time.monotonic() - started > deadline_s:
+                raise _Budget("deadline %ds" % deadline_s)
+            if len(providers.LOG) - mark >= max_calls:
+                raise _Budget("call cap %d" % max_calls)
+            step = pipeline.next_step(st)
+            if step is None:
+                break
+            try:
+                pipeline.run_step(step, st, sources, brief)
+            except Exception as exc:
+                pipeline.save(st)
+                result["reason"] = "%s stage failed: %s" % (step[0], str(exc)[:160])
+                break
+            if st.get("sources_ok") and not sources:
+                import run as runner_mod
+                sources = runner_mod.load_sources(st["sources_dir"])
+        review = st.get("review") or {}
+        deck = st.get("deck") or {}
+        result["review"] = {"passed": review.get("passed"), "flagged": review.get("flagged") or []}
+        result["flagged"] = review.get("flagged") or []
+        path = deck.get("path")
+        if path and os.path.exists(path):
+            with open(path, "rb") as fh:
+                result["pptx"] = fh.read()
+            pdf = deck.get("pdf")
+            if pdf and os.path.exists(pdf):
+                with open(pdf, "rb") as fh:
+                    result["pdf"] = fh.read()
+            result["ok"] = True
+            result["slides"] = deck.get("slides") or 0
+            result["reason"] = ("built with %d marked section(s): %s" % (len(result["flagged"]),
+                               ", ".join(result["flagged"]))) if result["flagged"] else \
+                              "built, every section passed review"
+        elif not result["reason"]:
+            try:
+                result["reason"] = pipeline.plain_reason(st)
+            except Exception:
+                result["reason"] = "not built"
+    except _Budget as exc:
+        result["reason"] = "stopped on the run's own limit (%s); the deck was not assembled" % exc
+    except Exception as exc:
+        result["reason"] = "%s: %s" % (type(exc).__name__, str(exc)[:160])
+    finally:
+        result["calls"] = max(0, len(providers.LOG) - mark)
+        result["seconds"] = round(time.monotonic() - started, 1)
+        restore()
+        pipeline.STATE_DIR, pipeline.OUT = previous_dir, previous_out
+        if not keep_workdir:
+            shutil.rmtree(workdir, ignore_errors=True)
+    return result

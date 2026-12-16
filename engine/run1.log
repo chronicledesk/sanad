@@ -1,0 +1,29 @@
+[   0.3s] plan      محاولة 1: 0 ملاحظة
+[   0.3s] plan      خطة مقبولة: 8 أقسام، 4 معيار تقييم
+[  16.3s] material  s5 محاولة 1: 1 حقيقة موثقة / 1 ملاحظة
+[  36.3s] material  s5 محاولة 2: 1 حقيقة موثقة / 1 ملاحظة
+[  37.2s] material  s5 محاولة 3: 1 حقيقة موثقة / 1 ملاحظة
+Traceback (most recent call last):
+  File "/downloads/assignment-engine/run.py", line 127, in <module>
+    run.bodies[target] = ("أولاً: أسباب الإصابة:\n"
+  File "/downloads/assignment-engine/run.py", line 63, in main
+    
+  File "/downloads/assignment-engine/engine.py", line 163, in stage_material
+    for sid, good in ex.map(one, sections):
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 621, in result_iterator
+    yield _result_or_cancel(fs.pop())
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 319, in _result_or_cancel
+    return fut.result(timeout)
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 458, in result
+    return self.__get_result()
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 403, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.10/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "/downloads/assignment-engine/engine.py", line 147, in one
+    raw = self.ask("material", base + (("\n\nمحاولة سابقة رُفضت:\n" + json.dumps(issues, ensure_ascii=False)) if issues else ""),
+  File "/downloads/assignment-engine/engine.py", line 46, in ask
+    return providers.call(msgs, stage=stage, section=section, max_tokens=max_tokens,
+  File "/downloads/assignment-engine/providers.py", line 110, in call
+    if attempt < attempts:
+providers.LLMError: call failed after 4 attempts (material): HTTP Error 402: Payment Required

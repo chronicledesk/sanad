@@ -778,4 +778,53 @@ def static_files(path):
 
 
 db.init()
+def _engine_key(name):
+    """Keys for the assignment engine, resolved where they already live.
+
+    Gemini comes from the environment; Groq and anything Cloudflare stay in the
+    settings table so they rotate without a redeploy. Returns None rather than
+    raising, because the module reports a missing credential as a plain reason.
+    """
+    try:
+        if name == "gemini":
+            return (os.environ.get("GEMINI_API_KEY") or "").strip() or None
+        key = {"groq": "groq_api_key", "cloudflare": "cloudflare_api_token",
+               "cloudflare_account_id": "cloudflare_account_id"}.get(name)
+        if not key:
+            return None
+        row = db.q("SELECT value FROM settings WHERE key=%s", (key,), one=True)
+        return (row["value"] or "").strip() if row and row.get("value") else None
+    except Exception:
+        return None
+
+
+def _mount_assignment_engine():
+    """Mount the assignment engine under a prefix no student UI links to.
+
+    It is a separate WSGI app with its own routes, its own shared secret and its
+    own errors, so a failure inside it cannot become a quiz or planner error. If
+    the mount fails the rest of the site is untouched and the route simply does
+    not exist.
+    """
+    import pathlib
+    import sys as _sys
+    here = pathlib.Path(__file__).resolve().parent.parent
+    root = here / "engine"
+    if not (root / "sanad_engine").is_dir():
+        return
+    if str(root) not in _sys.path:
+        _sys.path.insert(0, str(root))
+    try:
+        from sanad_engine import create_app as _engine_app
+        from werkzeug.middleware.dispatcher import DispatcherMiddleware
+        app.wsgi_app = DispatcherMiddleware(
+            app.wsgi_app, {"/ae-2f8d41": _engine_app(key_provider=_engine_key)})
+    except Exception:
+        import traceback as _tb
+        _tb.print_exc()
+
+
+_mount_assignment_engine()
+
+
 worker.start()

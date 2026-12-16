@@ -1,0 +1,12 @@
+{
+  "id": "rcr-rehab",
+  "course": "Physical Therapy — Musculoskeletal Rehabilitation",
+  "topic": "Rehabilitation after rotator cuff repair",
+  "student": "Kareem Elmasry",
+  "group": "Group 42",
+  "date_line": "December 2026",
+  "slide_range": [10, 12],
+  "language": "en",
+  "raw_brief": "Presentation for the course, 10 to 12 slides, on rehabilitation after rotator cuff repair. The doctor wants: what the repair changes in the shoulder and what the tendon needs to heal; the phases of rehabilitation and what is allowed and not allowed in each; the sling and protected range-of-motion rules; the exercises that matter and when they start; when active movement and strengthening begin; return to work, driving and sport; the complications if rehab is delayed or the shoulder stiffens; and a closing slide. Each slide 4-5 bullets at most, numbers must come from sources not from memory, and references at the end. The presentation is in English.",
+  "glossary_extra": ["RCR", "ROM", "ER", "IR", "VAS", "ASES", "SLAP"]
+}
