@@ -12,8 +12,12 @@ provider call, a background job, or a second consumer of any free tier.
   `openai/gpt-oss-120b`), which would have starved grading. Any second workload gets its
   own key and its own quota, at any call count. This is a design constraint, not a config
   detail.
-- Gemini has a separate free quota from Groq. When the assignment engine runs again it runs
-  on Gemini, not on the grading key.
+- Gemini has a separate free quota from Groq, but it is not a private one: on 2026-12-16 the
+  engine exhausted the same Gemini quota that explains pages for students. The explainer is
+  itself a workload that needs its own key and quota, exactly like grading.
+- So the rule generalises: any workload that makes model calls needs its own key and its own
+  quota. That now covers the page explainer, the quiz grader, and the assignment engine, and
+  it is why tomorrow's engine run moves to a provider nothing else on the platform uses.
 - Free tiers are per-minute and per-day. A workload that needs 40+ model calls is not a
   free-tier workload: either cut the calls or budget for a paid key.
 
