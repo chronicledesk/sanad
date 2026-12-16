@@ -37,6 +37,21 @@ provider call, a background job, or a second consumer of any free tier.
 - Each run takes the engine root as its working directory for the duration and restores it
   after; the student app only uses absolute paths.
 
+## Assignment engine: measured numbers (2026-12-16)
+
+- Model: gemini-3.8-flash, the model this service already explains pages with. The key lists
+  52 models that support generateContent, all flash-class ones at 1,048,576 input and 65,536
+  output tokens.
+- Cost per deck on the current build: 13 provider calls for a ten-section brief, against 42 on
+  the pre-fix build that hit the Groq rate limit. by_stage for the failed run: brief 5, plan 8.
+- Wall clock: about 59 s per call on gemini-3.8-flash (765 s for 13 calls). A full 14 to 18
+  call deck is therefore roughly 15 minutes. That number decides whether the engine can ever be
+  student-facing behind a request: a student cannot wait 15 minutes, so it has to be a queued
+  job with a notification, never a synchronous call.
+- Tokens on the failed run: prompt 2,704, completion 6,546.
+- Known blocker at that point: the plan stage capped completion at 1,800 tokens, so a
+  ten-section plan was truncated at character 5,520 and every retry produced unparseable JSON.
+
 ## Deploys
 
 - Auto-deploy is off. Every deploy is a manual "Deploy latest commit" in the Render
