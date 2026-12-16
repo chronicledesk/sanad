@@ -769,8 +769,12 @@ def index():
 @app.get("/<path:path>")
 def static_files(path):
     # ETag and Last-Modified come free from send_from_directory, so a returning
-    # browser gets a 304 with no body instead of the same file again.
-    return send_from_directory(WEB, path, max_age=600)
+    # browser gets a 304 with no body instead of the same file again. Code is
+    # revalidated every time rather than held for ten minutes: after a deploy a
+    # stale app.js is a bug that looks like a broken feature, and a 304 costs
+    # about two hundred bytes.
+    age = 0 if path.endswith((".js", ".html")) else 600
+    return send_from_directory(WEB, path, max_age=age)
 
 
 db.init()
