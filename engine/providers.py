@@ -36,6 +36,10 @@ class LLMError(Exception):
     pass
 
 
+class _Fatal(LLMError):
+    """A failure no retry can fix (a truncation on a raised ceiling). Never retried here."""
+
+
 def _post(url, payload, timeout=180, bearer=None):
     data = json.dumps(payload).encode("utf-8")
     # Groq sits behind Cloudflare, which answers a bare urllib User-Agent with 403 code 1010
@@ -150,7 +154,14 @@ def _retry_after(exc, body=""):
 
 
 def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
-         provider=None, attempts=5, timeout=180):
+         provider=None, attempts=5, timeout=180, json_mode=False):
+    """One completion. `json_mode` asks the provider to constrain the reply to JSON.
+
+    Hoping for JSON is what turned a truncated plan into "bad_json at character 5520"
+    (2026-12-16): gemini gets responseMimeType application/json, groq gets
+    response_format json_object, and a reply that stops on the token ceiling is reported as
+    TRUNCATED instead of being handed to a parser.
+    """
     provider = provider or _default_provider()
     if provider == GRADING_KEY_PROVIDER and not grading_key_allowed():
         raise LLMError("GRADING_KEY_REFUSED: groq is the key that grades student answers on the "
@@ -162,6 +173,7 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
     rate_budget = float(os.environ.get("AE_RATE_BUDGET", "600"))
     waited = 0.0
     attempt = 0
+    boosted = False
     while True:
         attempt += 1
         _space(provider)
@@ -169,13 +181,16 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
         try:
             if provider == "free":
                 model = os.environ.get("AE_FREE_MODEL", "openai")
-                res = _post(FREE_URL, {
+                free_payload = {
                     "model": model,
                     "messages": messages,
                     "max_tokens": max_tokens,
                     "temperature": temperature,
                     "seed": random.randint(1, 2 ** 31 - 1),
-                }, timeout=timeout)
+                }
+                if json_mode:
+                    free_payload["response_format"] = {"type": "json_object"}
+                res = _post(FREE_URL, free_payload, timeout=timeout)
                 choice = (res.get("choices") or [{}])[0]
                 text = (choice.get("message") or {}).get("content") or ""
                 usage = res.get("usage") or {}
@@ -196,12 +211,15 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                     # a live run a BAD_REQUEST on a dead alias (2026-12-16)
                     raise LLMError("groq model id not configured: supply AE_GROQ_MODEL "
                                    "(the deployment's own model id for this key)")
-                res = _post(GROQ_URL, {
+                groq_payload = {
                     "model": model,
                     "messages": messages,
                     "max_tokens": max_tokens,
                     "temperature": temperature,
-                }, timeout=timeout, bearer=key)
+                }
+                if json_mode:
+                    groq_payload["response_format"] = {"type": "json_object"}
+                res = _post(GROQ_URL, groq_payload, timeout=timeout, bearer=key)
                 choice = (res.get("choices") or [{}])[0]
                 text = (choice.get("message") or {}).get("content") or ""
                 usage = res.get("usage") or {}
@@ -247,6 +265,8 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                     "contents": [{"role": "user", "parts": [{"text": user}]}],
                     "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
                 }
+                if json_mode:
+                    payload["generationConfig"]["responseMimeType"] = "application/json"
                 if system:
                     payload["systemInstruction"] = {"parts": [{"text": system}]}
                 res = None
@@ -277,12 +297,32 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 raise LLMError("unknown provider %r" % provider)
 
             text = (text or "").strip()
+            truncated = str(finish or "").lower() in ("length", "max_tokens", "max_tokens_reached")
+            if truncated and json_mode:
+                # a reply cut off on the ceiling cannot be parsed and cannot be repaired: the
+                # ceiling is the problem, so raise it once and ask again (2026-12-16)
+                raised = min(max(int(max_tokens), 1) * 2, 8000)
+                _record(stage=stage, section=section, provider=provider, model=model,
+                        attempt=attempt, latency_s=round(time.time() - t0, 2),
+                        prompt_tokens=pt, completion_tokens=ct, cost_usd=round(cost, 6),
+                        ok=False, status=200, wait_s=0.0, finish_reason=finish,
+                        error="TRUNCATED at %d tokens, retrying at %d" % (max_tokens, raised))
+                if boosted or raised <= int(max_tokens):
+                    raise _Fatal("TRUNCATED: %s hit the %d-token ceiling twice (finish=%s)"
+                                 % (stage, max_tokens, finish))
+                boosted = True
+                max_tokens = raised
+                continue
             if not text:
                 raise LLMError("empty completion (finish=%s)" % finish)
             _record(stage=stage, section=section, provider=provider, model=model, attempt=attempt,
                     latency_s=round(time.time() - t0, 2), prompt_tokens=pt, completion_tokens=ct,
-                    cost_usd=round(cost, 6), ok=True, finish_reason=finish)
+                    cost_usd=round(cost, 6), ok=True, status=200, wait_s=0.0,
+                    finish_reason=finish)
             return text
+        except _Fatal:
+            # retrying a truncation at the same ceiling produces the same truncation
+            raise
         except urllib.error.HTTPError as exc:
             body = ""
             try:
@@ -291,9 +331,16 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 pass
             advised = _retry_after(exc, body)
             last = LLMError("HTTP %s: %s" % (exc.code, body[:160]))
+            rate_limited = exc.code == 429 or "rate_limit" in body.lower()
+            wait = 0.0
+            if rate_limited:
+                wait = max(1.0, min(float(advised if advised else 20.0), 90.0))
+            # one row per request. A 429 used to write two rows, so a single brief call read as
+            # five in the job status (2026-12-16); the wait is a field on the row now.
             _record(stage=stage, section=section, provider=provider, attempt=attempt,
                     latency_s=round(time.time() - t0, 2), prompt_tokens=0, completion_tokens=0,
-                    cost_usd=0.0, ok=False, error=str(last)[:200])
+                    cost_usd=0.0, ok=False, status=exc.code, wait_s=round(wait, 1),
+                    error=str(last)[:200])
             if exc.code == 400 or "BAD_REQUEST" in body:
                 # a 400 is the route rejecting the request itself (today: "Invalid model or alias:
                 # openai/gpt-6-luna:classic" for any real completion length). Retrying it five times
@@ -302,19 +349,13 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
             if exc.code == 413 or "PAYLOAD_TOO_LARGE" in body:
                 # a too-long prompt is permanent: retrying five times just burns the budget
                 raise LLMError("PROMPT_TOO_LONG: the request was over the free route's 16,000-character limit")
-            if exc.code == 429 or "rate_limit" in body.lower():
+            if rate_limited:
                 # a per-minute cap is waiting, not failing. Five fast retries cannot cross a
                 # 60-second window: sleep what the provider asked for, and keep going until the
                 # run's rate budget is gone (2026-12-16: a live run died here at 42 calls)
-                wait = advised if advised else 20.0
-                wait = max(1.0, min(float(wait), 90.0))
                 if waited + wait > rate_budget:
                     raise LLMError("RATE_LIMITED: %s (waited %.0fs of the %.0fs rate budget)"
                                    % ((body[:120] or "HTTP 429"), waited, rate_budget))
-                _record(stage=stage, section=section, provider=provider, attempt=attempt,
-                        latency_s=round(time.time() - t0, 2), prompt_tokens=0,
-                        completion_tokens=0, cost_usd=0.0, ok=False,
-                        error="RATE_LIMITED wait %.1fs" % wait)
                 time.sleep(wait)
                 waited += wait
                 continue

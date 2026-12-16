@@ -109,11 +109,26 @@ Rules:
 - topic: what the presentation is about, as a short noun phrase.
 - slide_range: two numbers. Use what the sentence says; if it says nothing, use 10 to 12.
 - Every value is in {"Arabic" if ar else "English"}; do not translate the topic into another language."""
+    raw, last_error = "", ""
     for attempt in range(3):
+        ask = prompt
+        if attempt:
+            # show the model what went wrong instead of asking the same question again: a
+            # reply that stopped early or wrapped the object in prose is repaired this way
+            ask = (prompt + "\n\n---\nThe reply below is not valid JSON (%s). Return one "
+                   "complete JSON object and nothing else.\nLast characters of the reply:\n%s"
+                   % (last_error, raw[-600:]))
+        raw = providers.call([{"role": "user", "content": ask}], stage="brief",
+                             max_tokens=800, temperature=0.2, json_mode=True)
         try:
-            data = providers.parse_json(providers.call(
-                [{"role": "user", "content": prompt}], stage="brief",
-                max_tokens=600, temperature=0.2))
+            data = providers.parse_json(raw)
+        except Exception as exc:                            # noqa: BLE001
+            last_error = str(exc)[:200]
+            if attempt == 2:
+                raise RuntimeError("brief stage: the reply was not valid JSON after three "
+                                   "tries (%s). Tail: %s" % (last_error, (raw or "")[-200:]))
+            continue
+        try:
             lo, hi = data.get("slide_range") or [10, 12]
             lo, hi = int(lo), int(hi)
             if not (6 <= lo <= hi <= 30):
@@ -130,10 +145,11 @@ Rules:
                 "raw_brief": text.strip(),
                 "glossary_extra": [],
             }
-        except Exception:                                   # noqa: BLE001
+        except Exception as exc:                            # noqa: BLE001
+            last_error = "%s: %s" % (type(exc).__name__, str(exc)[:160])
             if attempt == 2:
-                raise
-    raise RuntimeError("brief")
+                raise RuntimeError("brief stage: %s. Tail: %s" % (last_error, (raw or "")[-200:]))
+    raise RuntimeError("brief stage: no usable reply (%s)" % last_error)
 
 
 def brief_from_payload(payload):

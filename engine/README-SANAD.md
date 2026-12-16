@@ -75,10 +75,23 @@ about 18. The calls are:
 
 A rewrite round on every section adds roughly one call per section plus a recheck batch.
 
-## Tokens and limits per call
-`AE_PLAN_TOKENS` 1800, `AE_MATERIAL_TOKENS` 1500, `AE_DESIGN_TOKENS` 2000, `AE_CRITIC_TOKENS`
-900 per section in a review call. A real run used at most 443 completion tokens for a material
-batch and 459 for a design call, so these are ceilings, not targets.
+## Structured output, and the ceiling that goes with it
+Every stage that reads JSON asks the provider to constrain the reply to JSON: gemini gets
+`responseMimeType: application/json`, groq and the keyless route get
+`response_format: {"type": "json_object"}`. Cloudflare Workers AI has no equivalent switch and
+is left unconstrained.
+
+A reply that stops on the token ceiling is reported as `TRUNCATED`, never as "bad JSON": the
+call is retried once at twice the ceiling, and if it truncates again the stage fails with that
+reason. A reply that will not parse at all is handed back to the model once with the parser
+message and its last 600 characters, and if that fails too the stage fails with the parser
+message and the last 200 characters in the job status.
+
+Ceilings are sized for the worst case, because 1800 tokens cut a ten-section plan off
+mid-object on 2026-12-16: `AE_PLAN_TOKENS` 4000, `AE_MATERIAL_TOKENS` 2500, `AE_DESIGN_TOKENS`
+3000, `AE_CRITIC_TOKENS` 1200 per section in a review call, brief 800. A real run used at most
+443 completion tokens for a material batch and 459 for a design call, so these are ceilings
+with room, not targets.
 
 ## When the provider says slow down
 A 429 is treated as waiting, not failing. The module reads the wait the provider itself asks
@@ -94,8 +107,10 @@ on exactly that (2026-12-16).
 
 ## What the job status reports
 `status`, `reason`, `slides`, `provider`, `review`, `flagged`, and now `calls`, `tokens`
-(`prompt`, `completion`), `by_stage` and `seconds`, so one deck's real cost against a daily
-limit is data rather than an estimate.
+(`prompt`, `completion`), `by_stage`, `seconds`, `stage` (the stage that failed), `waits` and
+`waited_s` (rate-limit waits, which are time, not calls), and `errors` (a count per distinct
+failure message). One row in the provider log is one request, so `calls` is what the provider
+actually saw, and one deck's real cost against a daily limit is data rather than an estimate.
 
 ## What not to touch
 `out/` and `sources_*` are working directories the engine creates per run. The module gives each

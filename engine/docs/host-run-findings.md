@@ -102,3 +102,24 @@ extracts cleanly, but the duplicate should go.
    status carries calls/tokens/by_stage, the review passes and the pptx comes back as bytes.
 
 Still unproven from here: the same run against a live model, and the deck's visual quality.
+
+## 12. What the 2026-12-16 14:40 archive changes (structured output and the truncation)
+1. **JSON is asked for, not hoped for.** gemini `responseMimeType: application/json`, groq and
+   the keyless route `response_format: {"type": "json_object"}`. Cloudflare has no switch.
+2. **A truncation is a truncation.** A reply that ends on the ceiling is retried once at twice
+   the ceiling, then reported as `TRUNCATED`. It is never handed to the parser to become
+   "bad JSON at character 5520" (the live gemini plan failure on 2026-12-16).
+3. **Ceilings raised** for every structured call: plan 4000 (was 1800, which cut a ten-section
+   plan off mid-object), material 2500, design 3000, review 1200 per section, brief 800.
+4. **Repair pass.** A reply that will not parse goes back once with the parser message and its
+   last 600 characters; if it fails again the stage error carries the message and the last 200
+   characters, and `runner` puts that in the job `reason` (now 400 chars, plus `stage`).
+5. **One row per request.** A 429 wrote two rows (the failure and the wait), which is why a
+   brief stage with one completion read as five calls. Waits are now a field on the row, and the
+   status reports `waits`, `waited_s` and `errors` next to `calls` and `by_stage`.
+6. **Tests:** `qa/structured_test.py` (json shaping per provider, truncation retry and the fatal
+   stop, one-row-per-429, the repair pass, the ceilings) and `qa/retry_test.py` both pass;
+   `qa/callcount_test.py` still measures 14 calls for eight sections, `qa/api_proof_test.py`
+   still returns a deck through the real routes.
+
+Still unproven: a live model run at these ceilings, and the deck's visual quality.

@@ -45,11 +45,12 @@ class Replayer:
         self.calls = []
 
     def __call__(self, messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
-                 provider=None, attempts=5, timeout=180):
+                 provider=None, attempts=5, timeout=180, json_mode=False):
         prompt = "\n".join(m.get("content") or "" for m in messages)
         self.calls.append(stage)
         providers.LOG.append({"stage": stage, "ok": True, "prompt_tokens": 100,
-                              "completion_tokens": 50, "provider": provider or "stub"})
+                              "completion_tokens": 50, "wait_s": 0.0,
+                              "provider": provider or "stub"})
         if stage == "brief":
             b = self.brief
             return json.dumps({"course": b["course"], "topic": b["topic"],

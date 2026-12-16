@@ -36,7 +36,8 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     workdir = os.path.abspath(tempfile.mkdtemp(prefix="ae-job-"))
     result = {"ok": False, "reason": "", "pptx": None, "pdf": None, "slides": 0,
               "review": None, "flagged": [], "provider": None, "calls": 0, "seconds": 0.0,
-              "tokens": {"prompt": 0, "completion": 0}, "by_stage": {}}
+              "tokens": {"prompt": 0, "completion": 0}, "by_stage": {}, "stage": "",
+              "waits": 0, "waited_s": 0.0, "errors": {}}
 
     chosen, creds, why = providers_env.resolve(key_provider=key_provider, want=provider)
     if chosen is None:
@@ -72,7 +73,10 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
                 pipeline.run_step(step, st, sources, brief)
             except Exception as exc:
                 pipeline.save(st)
-                result["reason"] = "%s stage failed: %s" % (step[0], str(exc)[:160])
+                # the reason carries the parser message and the tail of the reply, so a
+                # failure is diagnosable from the status JSON alone (main 2026-12-16 14:31)
+                result["reason"] = "%s stage failed: %s" % (step[0], str(exc)[:400])
+                result["stage"] = step[0]
                 break
             if st.get("sources_ok") and not sources:
                 import run as runner_mod
@@ -115,6 +119,15 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
             key = row.get("stage") or "?"
             by_stage[key] = by_stage.get(key, 0) + 1
         result["by_stage"] = by_stage
+        # one row is one request; waiting on a rate limit is time, not a call
+        result["waits"] = sum(1 for row in spent if row.get("wait_s"))
+        result["waited_s"] = round(sum(float(row.get("wait_s") or 0) for row in spent), 1)
+        errors = {}
+        for row in spent:
+            if not row.get("ok"):
+                key = str(row.get("error") or "unknown")[:80]
+                errors[key] = errors.get(key, 0) + 1
+        result["errors"] = errors
         result["seconds"] = round(time.monotonic() - started, 1)
         # this run's rows are already counted and copied into the state; drop them so a
         # long-lived worker does not accumulate every job's log

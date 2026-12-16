@@ -89,10 +89,13 @@ Binding rules:
 # 443 completion tokens at most and a design call 459, so these ceilings are generous rather
 # than tight; asking for 4200 made every call slow and expensive for no extra content
 # (main 2026-12-16 13:54).
-PLAN_TOKENS = int(os.environ.get("AE_PLAN_TOKENS", "1800"))
-MATERIAL_TOKENS = int(os.environ.get("AE_MATERIAL_TOKENS", "1500"))
-DESIGN_TOKENS = int(os.environ.get("AE_DESIGN_TOKENS", "2000"))
-CRITIC_TOKENS = int(os.environ.get("AE_CRITIC_TOKENS", "900"))
+# Sized for the worst case, not the average: a plan for a ten-section deck carries ten slide
+# titles, goals, must-cover lists and a rubric, and 1800 tokens cut one off mid-object
+# (2026-12-16). These are ceilings; a run that needs less still stops at the JSON's end.
+PLAN_TOKENS = int(os.environ.get("AE_PLAN_TOKENS", "4000"))
+MATERIAL_TOKENS = int(os.environ.get("AE_MATERIAL_TOKENS", "2500"))
+DESIGN_TOKENS = int(os.environ.get("AE_DESIGN_TOKENS", "3000"))
+CRITIC_TOKENS = int(os.environ.get("AE_CRITIC_TOKENS", "1200"))
 
 
 class Run:
@@ -118,7 +121,8 @@ class Run:
         self.log.append(row)
         print("[%6.1fs] %-9s %s" % (row["t"], stage, message), flush=True)
 
-    def ask(self, stage, prompt, *, section=None, max_tokens=1600, temperature=0.35):
+    def ask(self, stage, prompt, *, section=None, max_tokens=1600, temperature=0.35,
+            json_mode=False):
         if (self.brief.get("language") or "ar") != "ar":
             # first, not last: an Arabic prompt with an English postscript still comes back Arabic
             prompt = ("LANGUAGE: the deck is in English. The field names are legacy: a field called claim_ar, "
@@ -129,7 +133,34 @@ class Run:
                       "بالإنجليزية في هذا العرض. اكتب كل المحتوى بالإنجليزية وأبقِ أسماء الحقول كما هي.\n\n") + prompt
         msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
         return providers.call(msgs, stage=stage, section=section, max_tokens=max_tokens,
-                              temperature=temperature, provider=self.provider)
+                              temperature=temperature, provider=self.provider,
+                              json_mode=json_mode)
+
+    def ask_json(self, stage, prompt, *, section=None, max_tokens=1600, temperature=0.35):
+        """Ask for JSON and hand back parsed JSON, or fail with something diagnosable.
+
+        A reply that does not parse is a request problem, not a verdict: the parse error and
+        the tail of the reply go back to the model once, because a truncated or prose-wrapped
+        object is usually repaired by showing it the damage (main 2026-12-16 14:31).
+        """
+        raw = self.ask(stage, prompt, section=section, max_tokens=max_tokens,
+                       temperature=temperature, json_mode=True)
+        try:
+            return providers.parse_json(raw)
+        except Exception as exc:                                    # noqa: BLE001
+            self.say(stage, "%s: رد غير صالح (%s)، إصلاح" % (section or "json", str(exc)[:80]))
+            fix = (prompt + "\n\n---\nThe reply below is not valid JSON (%s).\n"
+                   "Return the same content as one complete JSON object and nothing else. "
+                   "Do not stop early and do not add prose.\nLast characters of the reply:\n%s"
+                   % (str(exc)[:200], (raw or "")[-600:]))
+            raw2 = self.ask(stage, fix, section=section, max_tokens=max_tokens,
+                            temperature=0.1, json_mode=True)
+            try:
+                return providers.parse_json(raw2)
+            except Exception as exc2:                               # noqa: BLE001
+                raise providers.LLMError(
+                    "%s stage: the reply was still not valid JSON after one repair (%s). "
+                    "Tail: %s" % (stage, str(exc2)[:120], (raw2 or "")[-200:]))
 
     # ---------------------------------------------------------------- stage 1
     def stage_plan(self, rounds=3):
@@ -140,9 +171,8 @@ class Run:
             extra = ""
             if issues:
                 extra = "\n\nأصلح هذه المشاكل وأرجع JSON كاملًا:\n" + json.dumps(issues, ensure_ascii=False)
-            raw = self.ask("plan", prompt + extra, max_tokens=PLAN_TOKENS)
             try:
-                plan = providers.parse_json(raw)
+                plan = self.ask_json("plan", prompt + extra, max_tokens=PLAN_TOKENS)
             except Exception as exc:  # noqa: BLE001
                 issues = [{"code": "plan.bad_json", "where": "plan", "detail": str(exc), "severity": "blocker"}]
                 self.say("plan", "JSON غير صالح، إعادة محاولة", round=r)
@@ -317,8 +347,8 @@ class Run:
         retry = []
         for group in _batches(pending, self.batch):
             try:
-                data = providers.parse_json(self.ask("material", self._material_prompt(group),
-                                                     max_tokens=MATERIAL_TOKENS))
+                data = self.ask_json("material", self._material_prompt(group),
+                                     max_tokens=MATERIAL_TOKENS)
             except Exception as exc:  # noqa: BLE001
                 self.say("material", "دفعة فشلت (%s)، إعادة فردية" % exc)
                 retry.extend(group)
@@ -351,8 +381,8 @@ class Run:
 أرجع JSON فقط: {{"claims":[{{"claim_ar":"...","source_id":"...","quote":"..."}}]}}
 من 4 إلى 6 حقائق من مصدرين مختلفين على الأقل، وquote منسوخ حرفيًا من المقتطف."""
             try:
-                data = providers.parse_json(self.ask("material", prompt, section=sec["id"],
-                                                     max_tokens=MATERIAL_TOKENS))
+                data = self.ask_json("material", prompt, section=sec["id"],
+                                     max_tokens=MATERIAL_TOKENS)
                 issues, good = self._verify_claims(sec, data.get("claims") or [])
                 results[sec["id"]] = good
                 self.claims = results
@@ -562,9 +592,8 @@ class Run:
  "deck_verdict":"accept","notes":["ملاحظة"]}}
 كل درجة من 1 إلى 10، وverdict إما accept أو reject. ارفض فقط بسبب ملموس: خطأ علمي، أو must_cover غير مغطى،
 أو رقم أو ادعاء غير موجود في evidence، أو تكرار، أو عنوان داخل النص."""
-        return providers.parse_json(self.ask("review", prompt,
-                                             max_tokens=CRITIC_TOKENS * max(1, len(group)),
-                                             temperature=0.1))
+        return self.ask_json("review", prompt,
+                             max_tokens=CRITIC_TOKENS * max(1, len(group)), temperature=0.1)
 
     def critic_all(self, sections=None, votes=2):
         """Every section gets a verdict from `votes` independent reviews (R31).
@@ -1156,8 +1185,8 @@ def stage_design(run, batch=2, rounds=2):
             body = "\n\n".join(_design_prompt(run, s, want=wants.get(s["id"])) for s in group)
             prompt = body + _batch_suffix(run, ids)
             try:
-                data = providers.parse_json(run.ask("design", prompt, max_tokens=DESIGN_TOKENS,
-                                                    temperature=0.45))
+                data = run.ask_json("design", prompt, max_tokens=DESIGN_TOKENS,
+                                    temperature=0.45)
                 by_id = {s.get("id"): s for s in (data.get("slides") or [])}
             except Exception as exc:  # noqa: BLE001
                 run.say("design", "دفعة فشلت (%s)" % exc)
@@ -1214,9 +1243,9 @@ def stage_design(run, batch=2, rounds=2):
         still = []
         for sec, issues in queue:
             try:
-                data = providers.parse_json(run.ask("design", _design_prompt(run, sec, issues),
-                                                    section=sec["id"], max_tokens=DESIGN_TOKENS,
-                                                    temperature=0.4))
+                data = run.ask_json("design", _design_prompt(run, sec, issues),
+                                    section=sec["id"], max_tokens=DESIGN_TOKENS,
+                                    temperature=0.4)
                 spec = (data.get("slides") or [{}])[0]
                 # a retry goes through the same deterministic passes as a first attempt:
                 # the shape decision and the sourced phase windows are not optional (R38)
@@ -1259,8 +1288,7 @@ def redesign(run, rejected):
                                want=visual_plan([sec], run.brief.get("language") or "ar").get(sec["id"]))
         prompt = block + _batch_suffix(run, sec["id"])
         try:
-            data = providers.parse_json(run.ask("rewrite", prompt, max_tokens=DESIGN_TOKENS,
-                                                temperature=0.4))
+            data = run.ask_json("rewrite", prompt, max_tokens=DESIGN_TOKENS, temperature=0.4)
             by_id = {s.get("id"): s for s in (data.get("slides") or [])}
         except Exception as exc:  # noqa: BLE001
             run.say("rewrite", "فشلت إعادة التصميم لشريحة %s: %s" % (sec["id"], exc))
