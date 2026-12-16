@@ -31,7 +31,7 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     """
     max_calls = int(max_calls or os.environ.get("AE_MAX_CALLS") or 60)
     deadline_s = int(deadline_s or os.environ.get("AE_DEADLINE_S") or 900)
-    workdir = tempfile.mkdtemp(prefix="ae-job-")
+    workdir = os.path.abspath(tempfile.mkdtemp(prefix="ae-job-"))
     result = {"ok": False, "reason": "", "pptx": None, "pdf": None, "slides": 0,
               "review": None, "flagged": [], "provider": None, "calls": 0, "seconds": 0.0}
 

@@ -186,7 +186,9 @@ def run_step(step, st, sources, brief):
         return
 
     if kind == "sources":
-        folder = "sources_%s" % st["id"]
+        # anchored to OUT, which the module sets to an absolute per-run directory: a relative
+        # folder here is written against the service's CWD, which the host does not control
+        folder = os.path.join(OUT, "sources_%s" % st["id"])
         manifest = gather.fetch_for(st["plan"], folder, want=5, topic=brief.get("topic") or "")
         st["sources_dir"] = folder
         st["sources_ok"] = bool(manifest) and len(manifest) >= 3
