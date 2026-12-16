@@ -38,7 +38,7 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     result = {"ok": False, "reason": "", "pptx": None, "pdf": None, "slides": 0,
               "review": None, "flagged": [], "provider": None, "calls": 0, "seconds": 0.0,
               "tokens": {"prompt": 0, "completion": 0}, "by_stage": {}, "stage": "",
-              "waits": 0, "waited_s": 0.0, "errors": {}}
+              "waits": 0, "waited_s": 0.0, "errors": {}, "quota_exhausted": False}
 
     chosen, creds, why = providers_env.resolve(key_provider=key_provider, want=provider)
     if chosen is None:
@@ -94,7 +94,12 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
                 # the reason carries the parser message and the tail of the reply, so a
                 # failure is diagnosable from the status JSON alone (main 2026-12-16 14:31)
                 result["stage"] = step[0]
-                if "DEADLINE" in str(exc) or providers.aborted():
+                if "QUOTA_EXHAUSTED" in str(exc):
+                    result["quota_exhausted"] = True
+                    result["reason"] = ("QUOTA_EXHAUSTED: the %s key has no quota left, so the "
+                                        "%s stage stopped without retrying. %s"
+                                        % (chosen, step[0], str(exc)[:300]))
+                elif "DEADLINE" in str(exc) or providers.aborted():
                     result["reason"] = ("DEADLINE: the %s stage was stopped at the run deadline "
                                         "(%ds). %s" % (step[0], deadline_s, str(exc)[:300]))
                 else:

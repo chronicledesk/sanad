@@ -19,7 +19,10 @@ MODEL_ENV = {"groq": "AE_GROQ_MODEL", "gemini": "AE_GEMINI_MODEL", "cloudflare":
 # gemini first: groq is the key the live platform grades student answers with, and a deck
 # attempt spends most of a day of that quota. The engine goes to gemini unless the deployment
 # names another provider (main 2026-12-16 13:54).
-PREFERENCE = ("gemini", "cloudflare", "groq")
+# cloudflare first: Workers AI is the one provider nothing else in the product uses, so the
+# engine cannot collide with grading (groq) or page explanation (gemini). Then gemini, then groq
+# behind its explicit override (main 2026-12-16 15:37).
+PREFERENCE = ("cloudflare", "gemini", "groq")
 GRADING_KEY_PROVIDER = "groq"
 
 

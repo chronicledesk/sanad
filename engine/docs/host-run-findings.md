@@ -146,3 +146,28 @@ deadline unfired: the first request never returned and nothing interrupted it.
    it does not, the status now shows the body and the 400 instead of hanging.
 
 Still unproven: a live gemini run at these settings, and the deck's visual quality.
+
+## 14. What the 2026-12-16 15:45 archive changes (spent quota vs throttle, cloudflare first)
+1. **QUOTA_EXHAUSTED is its own outcome.** When the body says the quota is spent ("You exceeded
+   your current quota", `RESOURCE_EXHAUSTED`, "tokens per day", "daily limit", "free tier"), the
+   call fails immediately with `QUOTA_EXHAUSTED: the <provider> key has no quota left (...)`, the
+   run stops at that stage with `quota_exhausted: true` in the status, and there is no retry and
+   no wait. A live run burned ten minutes and 31 attempts waiting on a spent gemini day.
+   `Retry-After` waiting stays for real throttling; a body naming "per minute", "per second" or
+   RPM is throttling even if it also mentions a quota.
+2. **Cloudflare Workers AI is the engine's own provider, and first in the order:**
+   `PREFERENCE = ("cloudflare", "gemini", "groq")`, mirrored in the inference path. groq stays
+   behind `AE_ALLOW_GRADING_KEY=1`.
+3. **What that costs in reliability, plainly:** Workers AI has no forced-JSON switch. `json_mode`
+   there is one extra system instruction, and the engine depends on fence-stripping in
+   `parse_json`, the one-shot repair pass, and `TRUNCATED` reporting. A repair costs one extra
+   call; two invalid replies in a row fail the stage with the tail in the status. Context windows
+   are per model and smaller than gemini's, so `AE_BATCH`/`AE_DESIGN_BATCH`/`AE_CRITIC_BATCH` may
+   need to drop to 2 or 1 on a small Workers AI model.
+4. **A cloudflare refusal is fatal, not retried:** `success: false` raises with the provider's
+   error list (and `QUOTA_EXHAUSTED` when that list says the account is out).
+5. **Tests:** `qa/quota_test.py` 15 checks (gemini spent quota: one request, no wait; groq RPM:
+   waits 2.5 s as asked; groq TPD: no wait; keyless FREE_LIMIT unchanged; cloudflare URL, bearer,
+   prompt-carried JSON, refusal handling; cloudflare preferred over gemini).
+
+Still unproven: a live run on any provider, and the deck's visual quality.

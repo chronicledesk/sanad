@@ -44,17 +44,40 @@ open("/tmp/deck.pptx", "wb").write(r["pptx"])
 ```
 
 ## Which provider it may spend
-The engine goes to **gemini first**, then cloudflare, then groq. Groq is the key the live
-platform grades student answers with, and one deck attempt spends most of a day of that quota,
-so the module refuses it unless the deployment says this key is not the grading one:
+The engine goes to **cloudflare first**, then gemini, then groq. Workers AI is the one provider
+nothing else in the product uses, so the engine cannot collide with the quota that grades
+student answers (groq) or the one that explains pages (gemini); both collisions happened on
+2026-12-16 and each one cost a day's run. Groq is refused outright unless the deployment says
+that key is not the grading one:
 
 ```
-AE_PROVIDER=gemini          # or leave unset: gemini is chosen when its key and model id exist
+AE_PROVIDER=cloudflare      # or leave unset: cloudflare is chosen when its key, account and model id exist
+CF_API_TOKEN=...            # the engine's own Workers AI token
+CF_ACCOUNT_ID=...
+AE_CF_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
 AE_ALLOW_GRADING_KEY=1      # only if this groq key is not the grading key
 ```
 
 Without a usable provider the job fails with a plain reason naming what is missing, rather
 than spending a quota it should not touch.
+
+**What Workers AI costs in reliability.** It has no switch that forces JSON, so `json_mode`
+there is one extra system instruction ("return one complete JSON object and nothing else") and
+the engine leans on three things that were built for exactly this: `parse_json` strips markdown
+fences and finds the object inside prose; a reply that will not parse goes back once with the
+parser message and its last 600 characters; and a reply cut off on the ceiling is reported as
+`TRUNCATED` rather than as bad JSON. The cost is one extra call when a repair is needed, and a
+stage failure with the reply's tail in the status when a model produces invalid JSON twice. The
+context window is per model and smaller than gemini's, so on a small Workers AI model the
+batched calls (`AE_BATCH`, `AE_DESIGN_BATCH`, `AE_CRITIC_BATCH`) may need to go down to 2 or 1.
+
+## When the quota is spent, not throttled
+A spent daily quota is not a throttle. When the provider's own wording says the quota is gone
+("You exceeded your current quota", `RESOURCE_EXHAUSTED`, "tokens per day", "daily limit",
+"free tier"), the run stops at once with `QUOTA_EXHAUSTED` and the provider name, without
+retrying and without waiting: a live run spent ten minutes and 31 attempts learning that
+(2026-12-16). `Retry-After` waiting is kept for real throttling only, and a body that mentions
+"per minute", "per second" or RPM is read as throttling even when it also mentions a quota.
 
 ## What a deck costs
 Measured on a real eight-section deck, with the model replayed so the count is the engine's

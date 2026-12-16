@@ -158,12 +158,13 @@ def _default_provider():
     explicit = (os.environ.get("AE_PROVIDER") or "").strip().lower()
     if explicit:
         return explicit
-    # gemini first: groq is the key the live platform grades student answers with, and the
-    # engine must not sit on that quota (main 2026-12-16 13:54)
-    if os.environ.get("GEMINI_API_KEY") and os.environ.get("AE_GEMINI_MODEL"):
-        return "gemini"
+    # cloudflare first: it is the engine-only provider. gemini explains pages on the live
+    # platform and groq grades student answers, so both are quotas the engine shares
+    # (main 2026-12-16 15:37)
     if os.environ.get("CF_API_TOKEN") and os.environ.get("CF_ACCOUNT_ID") and os.environ.get("AE_CF_MODEL"):
         return "cloudflare"
+    if os.environ.get("GEMINI_API_KEY") and os.environ.get("AE_GEMINI_MODEL"):
+        return "gemini"
     if os.environ.get("GROQ_API_KEY") and os.environ.get("AE_GROQ_MODEL"):
         return "groq"
     return "free"
@@ -196,6 +197,26 @@ def _duration(text):
         n = float(num)
         total += {"ms": n / 1000.0, "s": n, "m": n * 60, "h": n * 3600}[unit]
     return total if found else None
+
+
+# A spent daily quota is not a throttle. These are the words the providers use for it, and a
+# run that waits on them learns nothing: gemini answers 429 RESOURCE_EXHAUSTED with "You
+# exceeded your current quota ... billing details", groq says "tokens per day (TPD)" or a
+# "daily limit". A live run burned ten minutes and 31 attempts on that (2026-12-16).
+QUOTA_MARKERS = ("exceeded your current quota", "resource_exhausted", "quota_exceeded",
+                 "insufficient_quota", "daily limit", "daily quota", "per day", "per-day",
+                 "perday", "tokens per day", "billing details", "free tier")
+
+
+def quota_exhausted(body=""):
+    """True when the reply says the quota is spent rather than throttled for a moment."""
+    text = (body or "").lower()
+    if any(marker in text for marker in QUOTA_MARKERS):
+        # "per minute"/"per second" inside the same body means throttling, not a spent quota
+        if "per minute" in text or "per second" in text or "rpm" in text:
+            return False
+        return True
+    return False
 
 
 def _retry_after(exc, body=""):
@@ -322,14 +343,32 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 model = (os.environ.get("AE_CF_MODEL") or "").strip()
                 if not model:
                     raise LLMError("cloudflare model id not configured: supply AE_CF_MODEL")
+                # Workers AI has no switch that forces JSON, so json_mode is carried by the
+                # prompt: one instruction, and the repair pass covers what it misses
+                cf_messages = messages
+                if json_mode:
+                    cf_messages = list(messages) + [{
+                        "role": "system",
+                        "content": "Return one complete JSON object and nothing else. No prose, "
+                                   "no markdown fences."}]
                 res = _post(CF_URL.format(account=account, model=model), {
-                    "messages": messages,
+                    "messages": cf_messages,
                     "max_tokens": max_tokens,
                     "temperature": temperature,
                 }, timeout=timeout, bearer=key)
+                if res.get("success") is False:
+                    errors = res.get("errors") or []
+                    detail = json.dumps(errors, ensure_ascii=False)[:240]
+                    # a refusal is the request or the account, not a moment to retry through
+                    if quota_exhausted(detail):
+                        raise _Fatal("QUOTA_EXHAUSTED: the cloudflare key has no quota left (%s)"
+                                     % detail)
+                    raise _Fatal("cloudflare refused the request: %s" % detail)
                 result = res.get("result") or {}
-                text = result.get("response") or ""
-                usage = res.get("result", {}).get("usage") or {}
+                text = result.get("response")
+                if not isinstance(text, str):
+                    text = json.dumps(text, ensure_ascii=False) if text is not None else ""
+                usage = result.get("usage") or {}
                 pt = int(usage.get("prompt_tokens") or 0)
                 ct = int(usage.get("completion_tokens") or 0)
                 finish = None
@@ -414,7 +453,8 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 pass
             advised = _retry_after(exc, body)
             last = LLMError("HTTP %s: %s" % (exc.code, body[:160]))
-            rate_limited = exc.code == 429 or "rate_limit" in body.lower()
+            spent_quota = quota_exhausted(body)
+            rate_limited = (exc.code == 429 or "rate_limit" in body.lower()) and not spent_quota
             wait = 0.0
             if rate_limited:
                 wait = max(1.0, min(float(advised if advised else 20.0), 90.0))
@@ -422,6 +462,10 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
             # five in the job status (2026-12-16); the wait is a field on the row now.
             row.update(latency_s=round(time.time() - t0, 2), ok=False, status=exc.code,
                        wait_s=round(wait, 1), error=str(last)[:200], request=last_request())
+            if spent_quota or "FREE_LIMIT" in body:
+                # no retry and no waiting: waiting cannot refill a day's quota
+                raise _Fatal("QUOTA_EXHAUSTED: the %s key has no quota left (%s)"
+                             % (provider, (body or "").strip()[:200] or "no detail"))
             if exc.code == 400 or "BAD_REQUEST" in body:
                 # a 400 is the route rejecting the request itself (today: "Invalid model or alias:
                 # openai/gpt-6-luna:classic" for any real completion length). Retrying it five times
