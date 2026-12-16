@@ -99,7 +99,7 @@ async function home() {
   const h = await api('/api/home');
   const tasks = (h.tasks || []).map((t) => `
     <div style="padding:10px 2px;border-bottom:1px solid #eef1ee;cursor:pointer;${t.done ? 'opacity:.55' : ''}"
-         onclick="openPage('${t.sha}',${t.page})">
+         onclick="openPage('${t.sha}',${t.page},undefined,${t.q == null ? 'null' : t.q})">
       <div><span style="color:${t.done ? '#6b7a76' : '#0f6b60'};font-weight:700">${t.done ? '✓' : '•'}</span> ${esc(t.text)}</div>
       ${t.why ? `<div class="tiny" style="margin-inline-start:14px">${t.done ? 'خلصتها: ' : ''}${esc(t.why)}</div>` : ''}
     </div>`).join('');
@@ -235,7 +235,7 @@ function overviewSoFar(raw) {
   return out.replace(/\\n/g, ' ').trim();
 }
 
-async function streamExplain(sha, page, lang) {
+async function streamExplain(sha, page, lang, focusQ) {
   const live = document.getElementById('live');
   const liveText = document.getElementById('liveText');
   try {
@@ -259,7 +259,7 @@ async function streamExplain(sha, page, lang) {
         if (!chunk.startsWith('data:')) continue;
         let d;
         try { d = JSON.parse(chunk.slice(5).trim()); } catch (e) { continue; }
-        if (d.cached) { render(sha, page, d.cached, d.provider, true, lang); return true; }
+        if (d.cached) { render(sha, page, d.cached, d.provider, true, lang, focusQ); return true; }
         if (d.gist && live && liveText) {
           live.style.display = '';
           liveText.textContent = d.gist;
@@ -277,20 +277,20 @@ async function streamExplain(sha, page, lang) {
       }
       if (failed) break;
     }
-    if (payload) { render(sha, page, payload, provider, false, lang); return true; }
+    if (payload) { render(sha, page, payload, provider, false, lang, focusQ); return true; }
     return false;
   } catch (e) {
     return false;
   }
 }
 
-async function openPage(sha, page, lang) {
+async function openPage(sha, page, lang, focusQ) {
   lang = lang || 'ar';
   app.innerHTML = `<button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
     <div class="card" style="margin-top:12px"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
     <div class="tiny" id="st" style="margin-top:8px"></div></div>
     <div class="card" id="live" style="display:none"><p id="liveText"></p></div>`;
-  if (await streamExplain(sha, page, lang)) return;
+  if (await streamExplain(sha, page, lang, focusQ)) return;
   app.innerHTML = `<button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
     <div class="card" style="margin-top:12px"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
     <div class="tiny" id="st" style="margin-top:8px"></div></div>`;
@@ -313,18 +313,19 @@ async function openPage(sha, page, lang) {
         }
       }
     }
-    render(sha, page, r.payload, r.provider, r.cached, lang);
+    render(sha, page, r.payload, r.provider, r.cached, lang, focusQ);
   } catch (e) {
     app.innerHTML = `<div class="card"><div class="row">${esc(e.message)}</div></div>`;
   }
 }
 
-function render(sha, page, p, provider, cached, lang) {
+function render(sha, page, p, provider, cached, lang, focusQ) {
   lang = lang || 'ar';
   const terms = (p.terms || []).map(t => `<span class="chip">${esc(t.ar)} = ${esc(t.en)}</span>`).join(' ');
   const quiz = (p.quiz || []).map((q, i) => `
-    <div class="sec"><div class="row" style="justify-content:space-between">
-      <b>سؤال ${i + 1}</b><span class="badge">${esc(q.kind || '')}</span></div>
+    <div class="sec" id="qs${i}" style="${focusQ === i ? 'background:#fdf3e4;border-radius:12px;padding:10px' : ''}">
+      <div class="row" style="justify-content:space-between">
+      <b>سؤال ${i + 1}</b>${focusQ === i ? '<span class="badge">السؤال اللي غلطت فيه</span>' : `<span class="badge">${esc(q.kind || '')}</span>`}</div>
       <p>${esc(q.q)}</p>
       <div class="row" style="margin-top:6px">
         <input id="qa${i}" type="text" placeholder="اكتب إجابتك…" style="flex:1">
@@ -382,6 +383,10 @@ function render(sha, page, p, provider, cached, lang) {
         const r = await post(`/api/books/${sha}/pages/${page}/quiz/${i}/answer`, { answer: ans });
         out.innerHTML = (r.correct ? 'صح، ' : 'غلط، ') + esc(r.why || '');
         document.getElementById('qm' + i).style.display = '';
+        if (r.correct) {
+          out.innerHTML += ' <b>ظبطتها، وهتتشال من خطة النهاردة.</b> '
+            + '<button class="ghost" onclick="home()">→ النهاردة</button>';
+        }
       } catch (e) {
         out.textContent = e.message;
       } finally {
@@ -389,6 +394,10 @@ function render(sha, page, p, provider, cached, lang) {
       }
     };
   });
+  if (focusQ != null) {
+    const qEl = document.getElementById('qs' + focusQ);
+    if (qEl) qEl.scrollIntoView({ block: 'center' });
+  }
   let attText = null, attName = '';
   document.getElementById('att').onchange = async (ev) => {
     const f = ev.target.files[0];

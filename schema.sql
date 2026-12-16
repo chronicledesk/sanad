@@ -157,3 +157,7 @@ CREATE TABLE IF NOT EXISTS plan_items (
   UNIQUE (student_id, day, sha, page, kind)
 );
 CREATE INDEX IF NOT EXISTS plan_items_day ON plan_items (student_id, day);
+
+-- Which quiz question the mistake item refers to, so the planner can take the
+-- student straight to that question instead of the top of the page.
+ALTER TABLE plan_items ADD COLUMN IF NOT EXISTS q_index int;

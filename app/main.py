@@ -433,7 +433,7 @@ def home():
             continue
 
         # 1. what he got wrong most recently
-        wrong = db.q("""SELECT page, created_at FROM quiz_attempts w
+        wrong = db.q("""SELECT page, q_index, created_at FROM quiz_attempts w
                         WHERE w.student_id=%s AND w.sha=%s AND NOT w.correct
                           AND NOT EXISTS (
                             SELECT 1 FROM quiz_attempts r
@@ -443,8 +443,9 @@ def home():
                         ORDER BY w.created_at DESC LIMIT 1""", (s["id"], b["sha"]), one=True)
         if wrong:
             mine.append((1, {"kind": "mistake", "sha": b["sha"], "page": wrong["page"],
+                             "q": wrong["q_index"],
                              "text": "صفحة %d: غلطت في سؤال عليها" % wrong["page"],
-                             "why": "آخر سؤال غلطت فيه كان على الصفحة دي"}))
+                             "why": "السؤال %d على الصفحة دي، جرّبه تاني" % ((wrong["q_index"] or 0) + 1)}))
 
         # 2. a page he read a while ago and has not been back to
         due = db.q("""SELECT page, max(last_at) AS last_at FROM page_opens
@@ -526,12 +527,13 @@ def home():
                     (s["id"],), one=True)
         room = 3 - (have["n"] if have else 0)
         for t in tasks[:max(0, room)]:
-            db.x("""INSERT INTO plan_items(student_id, day, sha, page, kind, text, why)
-                    VALUES (%s, current_date, %s, %s, %s, %s, %s)
+            db.x("""INSERT INTO plan_items(student_id, day, sha, page, kind, text, why, q_index)
+                    VALUES (%s, current_date, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (student_id, day, sha, page, kind) DO UPDATE
-                    SET text=EXCLUDED.text, why=EXCLUDED.why""",
-                 (s["id"], t["sha"], t["page"], t["kind"], t["text"], t.get("why") or ""))
-        rows = db.q("""SELECT sha, page, kind, text, why, created_at, done_at
+                    SET text=EXCLUDED.text, why=EXCLUDED.why, q_index=EXCLUDED.q_index""",
+                 (s["id"], t["sha"], t["page"], t["kind"], t["text"], t.get("why") or "",
+                  t.get("q")))
+        rows = db.q("""SELECT sha, page, kind, text, why, q_index, created_at, done_at
                        FROM plan_items WHERE student_id=%s AND day=current_date
                        ORDER BY done_at NULLS FIRST, id""", (s["id"],))
         tasks = []
@@ -553,7 +555,7 @@ def home():
                          (s["id"], r["sha"], r["page"], r["kind"]))
                     done = True
             tasks.append({"kind": r["kind"], "sha": r["sha"], "page": r["page"],
-                          "text": r["text"], "why": r["why"], "done": done})
+                          "q": r["q_index"], "text": r["text"], "why": r["why"], "done": done})
 
     if not books:
         notes.append("مفيش كتاب عندك لسه، ارفع كتابك وأنا هبدأ أحسب لك إيه اللي وراك")
