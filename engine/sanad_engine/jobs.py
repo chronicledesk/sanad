@@ -35,7 +35,8 @@ class Registry:
                               # not an estimate (main 2026-12-16 13:36)
                               tokens=res.get("tokens"), by_stage=res.get("by_stage"),
                               stage=res.get("stage"), waits=res.get("waits"),
-                              waited_s=res.get("waited_s"), errors=res.get("errors"))
+                              waited_s=res.get("waited_s"), errors=res.get("errors"),
+                              in_flight=res.get("in_flight"), requests=res.get("requests"))
         except Exception as exc:                       # a worker thread must never die silently
             try:
                 self.store.update(job_id, status="failed",
@@ -58,7 +59,8 @@ class Registry:
                                        "calls": 0, "seconds": 0.0,
                                        "tokens": {"prompt": 0, "completion": 0},
                                        "by_stage": {}, "stage": "", "waits": 0,
-                                       "waited_s": 0.0, "errors": {}})
+                                       "waited_s": 0.0, "errors": {}, "in_flight": 0,
+                                       "requests": []})
         except Exception:
             self.store.release()
             raise

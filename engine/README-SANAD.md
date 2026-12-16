@@ -93,6 +93,26 @@ mid-object on 2026-12-16: `AE_PLAN_TOKENS` 4000, `AE_MATERIAL_TOKENS` 2500, `AE_
 443 completion tokens for a material batch and 459 for a design call, so these are ceilings
 with room, not targets.
 
+## Timeouts, and the watchdog that ends a run
+Every provider request has a total wall-clock cap: `AE_HTTP_TIMEOUT`, default **90 s**, handed
+to the HTTP client as its socket timeout and enforced again here as a total, so a connection
+that drips bytes cannot outlive it. A timeout is a retryable error, not a hang.
+
+`deadline_s` (default 900, the host passes its own) is enforced by a watchdog, not only between
+calls. When it passes, every request in flight is abandoned within a fraction of a second and
+the stage fails with a reason naming it:
+
+```
+{"status": "failed",
+ "reason": "DEADLINE: the plan stage was stopped at the run deadline (1800s). ...",
+ "stage": "plan", "calls": 1, "in_flight": 1, ...}
+```
+
+A request is counted when it **starts**, so a call that never returns shows as `calls: 1` with
+`in_flight: 1` rather than as no calls at all. The first request of a call, and any failed one,
+is logged with its URL (key redacted) and its exact body, so a rejected or malformed body is
+visible in the status instead of silent.
+
 ## When the provider says slow down
 A 429 is treated as waiting, not failing. The module reads the wait the provider itself asks
 for (`Retry-After`, `x-ratelimit-reset-*`, or the "try again in 7.35s" in the body), sleeps it,
@@ -108,8 +128,9 @@ on exactly that (2026-12-16).
 ## What the job status reports
 `status`, `reason`, `slides`, `provider`, `review`, `flagged`, and now `calls`, `tokens`
 (`prompt`, `completion`), `by_stage`, `seconds`, `stage` (the stage that failed), `waits` and
-`waited_s` (rate-limit waits, which are time, not calls), and `errors` (a count per distinct
-failure message). One row in the provider log is one request, so `calls` is what the provider
+`waited_s` (rate-limit waits, which are time, not calls), `in_flight` (attempts that started and
+never finished), `errors` (a count per distinct failure message), and `requests` (the first
+request of the run and any failed one, URL with the key redacted plus the exact body). One row in the provider log is one request, so `calls` is what the provider
 actually saw, and one deck's real cost against a daily limit is data rather than an estimate.
 
 ## What not to touch

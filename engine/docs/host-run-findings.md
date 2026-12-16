@@ -123,3 +123,26 @@ Still unproven from here: the same run against a live model, and the deck's visu
    still returns a deck through the real routes.
 
 Still unproven: a live model run at these ceilings, and the deck's visual quality.
+
+## 13. What the 2026-12-16 15:20 archive changes (the hang)
+A live gemini job sat "running" for 33 minutes with calls 0, by_stage empty and its own 1800 s
+deadline unfired: the first request never returned and nothing interrupted it.
+
+1. **Per-request cap.** `AE_HTTP_TIMEOUT`, default 90 s, handed to the HTTP client as its socket
+   timeout and enforced as a total in `_post`, which runs the request in a thread and walks away
+   from it. A timeout is retryable, not fatal.
+2. **Watchdog.** `runner.generate` starts a `threading.Timer(deadline_s)` that calls
+   `providers.abort()`. Every request in flight gives up within a fraction of a second, every
+   retry refuses to start, and the stage fails with `DEADLINE: the <stage> stage was stopped at
+   the run deadline (Ns)` plus `stage` in the status.
+3. **Attempts counted at start.** Each attempt appends its own row before the request is sent
+   and updates it on the way out, so a hung call shows `calls: 1` and `in_flight: 1`.
+4. **The request body is visible.** `_post` keeps the URL (key redacted) and the exact body of
+   the first attempt and of any failed one; the status carries them under `requests`.
+   `qa/watchdog_test.py` prints the gemini body: `contents` with the user parts,
+   `systemInstruction`, and `generationConfig: {temperature, maxOutputTokens,
+   responseMimeType: "application/json"}`. Google's REST JSON-mode cookbook uses the snake_case
+   spelling `response_mime_type`; the API accepts the canonical `responseMimeType` name, and if
+   it does not, the status now shows the body and the 400 instead of hanging.
+
+Still unproven: a live gemini run at these settings, and the deck's visual quality.

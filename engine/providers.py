@@ -40,7 +40,77 @@ class _Fatal(LLMError):
     """A failure no retry can fix (a truncation on a raised ceiling). Never retried here."""
 
 
-def _post(url, payload, timeout=180, bearer=None):
+_ABORT = threading.Event()
+_ABORT_REASON = [""]
+_LAST_REQUEST = {}
+_real_monotonic = time.monotonic
+
+
+def abort(reason=""):
+    """Stop the run now: every request in flight gives up and every retry refuses to start."""
+    _ABORT_REASON[0] = reason or "run deadline"
+    _ABORT.set()
+
+
+def aborted():
+    return _ABORT.is_set()
+
+
+def clear_abort():
+    _ABORT.clear()
+    _ABORT_REASON[0] = ""
+
+
+def http_timeout():
+    return float(os.environ.get("AE_HTTP_TIMEOUT") or 90)
+
+
+def _redact(url):
+    return re.sub(r"(key=)[^&]+", r"\1***", url or "")
+
+
+def last_request():
+    return dict(_LAST_REQUEST)
+
+
+def _post(url, payload, timeout=None, bearer=None):
+    """One HTTP request, bounded in total time, in a thread the run can walk away from.
+
+    A request that never returned left a live job "running" for 33 minutes with calls 0 and
+    its own deadline unfired (2026-12-16). Two bounds apply now: the socket timeout handed to
+    the client, and a total wall-clock cap enforced here, which is what fires when a
+    connection drips bytes so no single socket operation ever times out.
+    """
+    timeout = float(timeout or http_timeout())
+    global _LAST_REQUEST
+    _LAST_REQUEST = {"url": _redact(url), "timeout_s": timeout,
+                     "body": json.dumps(payload, ensure_ascii=False)[:4000]}
+    box = {}
+    done = threading.Event()
+
+    def work():
+        try:
+            box["value"] = _post_blocking(url, payload, timeout, bearer)
+        except BaseException as exc:                       # noqa: BLE001
+            box["error"] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=work, name="ae-http", daemon=True).start()
+    deadline = _real_monotonic() + timeout
+    while not done.is_set():
+        if _ABORT.is_set():
+            raise _Fatal("DEADLINE: request abandoned (%s)" % (_ABORT_REASON[0] or "run deadline"))
+        left = deadline - _real_monotonic()
+        if left <= 0:
+            raise TimeoutError("no reply within %gs (%s)" % (timeout, _LAST_REQUEST["url"]))
+        done.wait(min(0.25, left))
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
+def _post_blocking(url, payload, timeout, bearer):
     data = json.dumps(payload).encode("utf-8")
     # Groq sits behind Cloudflare, which answers a bare urllib User-Agent with 403 code 1010
     # before the request ever reaches the API (seen 2026-12-16 12:23)
@@ -56,6 +126,13 @@ def _post(url, payload, timeout=180, bearer=None):
 def _record(**kw):
     with _LOCK:
         LOG.append(kw)
+
+
+def _record_row(row):
+    """Append the row itself, so a request that hangs is still counted and visible."""
+    with _LOCK:
+        LOG.append(row)
+    return row
 
 
 def _space(provider):
@@ -154,7 +231,7 @@ def _retry_after(exc, body=""):
 
 
 def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
-         provider=None, attempts=5, timeout=180, json_mode=False):
+         provider=None, attempts=5, timeout=None, json_mode=False):
     """One completion. `json_mode` asks the provider to constrain the reply to JSON.
 
     Hoping for JSON is what turned a truncated plan into "bad_json at character 5520"
@@ -176,7 +253,15 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
     boosted = False
     while True:
         attempt += 1
+        if aborted():
+            raise _Fatal("DEADLINE: %s stopped before attempt %d (%s)"
+                         % (stage, attempt, _ABORT_REASON[0] or "run deadline"))
         _space(provider)
+        # the attempt is counted when it starts, not when it finishes: a request that never
+        # returns must show as a call in flight, not as no calls at all (2026-12-16)
+        row = _record_row({"stage": stage, "section": section, "provider": provider,
+                           "attempt": attempt, "ok": None, "wait_s": 0.0,
+                           "started_at": round(time.time(), 1), "request": None})
         t0 = time.time()
         try:
             if provider == "free":
@@ -302,11 +387,10 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 # a reply cut off on the ceiling cannot be parsed and cannot be repaired: the
                 # ceiling is the problem, so raise it once and ask again (2026-12-16)
                 raised = min(max(int(max_tokens), 1) * 2, 8000)
-                _record(stage=stage, section=section, provider=provider, model=model,
-                        attempt=attempt, latency_s=round(time.time() - t0, 2),
-                        prompt_tokens=pt, completion_tokens=ct, cost_usd=round(cost, 6),
-                        ok=False, status=200, wait_s=0.0, finish_reason=finish,
-                        error="TRUNCATED at %d tokens, retrying at %d" % (max_tokens, raised))
+                row.update(model=model, latency_s=round(time.time() - t0, 2),
+                           prompt_tokens=pt, completion_tokens=ct, cost_usd=round(cost, 6),
+                           ok=False, status=200, finish_reason=finish, request=last_request(),
+                           error="TRUNCATED at %d tokens, retrying at %d" % (max_tokens, raised))
                 if boosted or raised <= int(max_tokens):
                     raise _Fatal("TRUNCATED: %s hit the %d-token ceiling twice (finish=%s)"
                                  % (stage, max_tokens, finish))
@@ -315,10 +399,9 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 continue
             if not text:
                 raise LLMError("empty completion (finish=%s)" % finish)
-            _record(stage=stage, section=section, provider=provider, model=model, attempt=attempt,
-                    latency_s=round(time.time() - t0, 2), prompt_tokens=pt, completion_tokens=ct,
-                    cost_usd=round(cost, 6), ok=True, status=200, wait_s=0.0,
-                    finish_reason=finish)
+            row.update(model=model, latency_s=round(time.time() - t0, 2), prompt_tokens=pt,
+                       completion_tokens=ct, cost_usd=round(cost, 6), ok=True, status=200,
+                       finish_reason=finish, request=last_request())
             return text
         except _Fatal:
             # retrying a truncation at the same ceiling produces the same truncation
@@ -337,10 +420,8 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 wait = max(1.0, min(float(advised if advised else 20.0), 90.0))
             # one row per request. A 429 used to write two rows, so a single brief call read as
             # five in the job status (2026-12-16); the wait is a field on the row now.
-            _record(stage=stage, section=section, provider=provider, attempt=attempt,
-                    latency_s=round(time.time() - t0, 2), prompt_tokens=0, completion_tokens=0,
-                    cost_usd=0.0, ok=False, status=exc.code, wait_s=round(wait, 1),
-                    error=str(last)[:200])
+            row.update(latency_s=round(time.time() - t0, 2), ok=False, status=exc.code,
+                       wait_s=round(wait, 1), error=str(last)[:200], request=last_request())
             if exc.code == 400 or "BAD_REQUEST" in body:
                 # a 400 is the route rejecting the request itself (today: "Invalid model or alias:
                 # openai/gpt-6-luna:classic" for any real completion length). Retrying it five times
@@ -374,9 +455,12 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
             raise last
         except Exception as exc:
             last = exc
-            _record(stage=stage, section=section, provider=provider, attempt=attempt,
-                    latency_s=round(time.time() - t0, 2), prompt_tokens=0, completion_tokens=0,
-                    cost_usd=0.0, ok=False, error="%s: %s" % (type(exc).__name__, exc))
+            row.update(latency_s=round(time.time() - t0, 2), ok=False,
+                       error="%s: %s" % (type(exc).__name__, str(exc)[:180]),
+                       request=last_request())
+            if aborted():
+                raise _Fatal("DEADLINE: %s abandoned (%s)"
+                             % (stage, _ABORT_REASON[0] or "run deadline"))
             if attempt < attempts:
                 time.sleep(min(2 ** attempt, 20))
                 continue

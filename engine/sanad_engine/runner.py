@@ -7,6 +7,7 @@ is ephemeral, so nothing outside this call ever depends on a path.
 import os
 import shutil
 import tempfile
+import threading
 import time
 
 import providers
@@ -55,6 +56,20 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     mark = len(providers.LOG)
     started = time.monotonic()
     pipeline.STATE_DIR = pipeline.OUT = workdir
+    # The deadline is enforced by a watchdog, not only between calls: a request in flight when
+    # the deadline passes is abandoned and the stage fails with DEADLINE and its name
+    # (2026-12-16: a job sat "running" for 33 minutes and its own deadline never fired).
+    stop = threading.Event()
+
+    def _watch():
+        stop.set()
+        providers.abort("run deadline %ds" % deadline_s)
+
+    watchdog = threading.Timer(deadline_s, _watch)
+    watchdog.daemon = True
+    providers.clear_abort()
+    watchdog.start()
+    stage_now = "brief"
     try:
         brief = pipeline.brief_from_payload(brief_text) or pipeline.brief_from_text(brief_text)
         st = {"id": brief["id"], "brief": brief, "provider": chosen,
@@ -62,21 +77,28 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
         pipeline.save(st)
         sources = {}
         while True:
+            if stop.is_set() or providers.aborted():
+                raise _Budget("deadline %ds (%s)" % (deadline_s, stage_now))
             if time.monotonic() - started > deadline_s:
-                raise _Budget("deadline %ds" % deadline_s)
+                raise _Budget("deadline %ds (%s)" % (deadline_s, stage_now))
             if len(providers.LOG) - mark >= max_calls:
                 raise _Budget("call cap %d" % max_calls)
             step = pipeline.next_step(st)
             if step is None:
                 break
+            stage_now = step[0]
             try:
                 pipeline.run_step(step, st, sources, brief)
             except Exception as exc:
                 pipeline.save(st)
                 # the reason carries the parser message and the tail of the reply, so a
                 # failure is diagnosable from the status JSON alone (main 2026-12-16 14:31)
-                result["reason"] = "%s stage failed: %s" % (step[0], str(exc)[:400])
                 result["stage"] = step[0]
+                if "DEADLINE" in str(exc) or providers.aborted():
+                    result["reason"] = ("DEADLINE: the %s stage was stopped at the run deadline "
+                                        "(%ds). %s" % (step[0], deadline_s, str(exc)[:300]))
+                else:
+                    result["reason"] = "%s stage failed: %s" % (step[0], str(exc)[:400])
                 break
             if st.get("sources_ok") and not sources:
                 import run as runner_mod
@@ -108,6 +130,8 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     except Exception as exc:
         result["reason"] = "%s: %s" % (type(exc).__name__, str(exc)[:160])
     finally:
+        watchdog.cancel()
+        providers.clear_abort()
         spent = providers.LOG[mark:]
         result["calls"] = len(spent)
         result["tokens"] = {
@@ -120,6 +144,10 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
             by_stage[key] = by_stage.get(key, 0) + 1
         result["by_stage"] = by_stage
         # one row is one request; waiting on a rate limit is time, not a call
+        result["in_flight"] = sum(1 for row in spent if row.get("ok") is None)
+        result["requests"] = [row.get("request") for row in spent
+                              if row.get("request") and (row.get("ok") is False
+                                                         or row.get("attempt") == 1)][:2]
         result["waits"] = sum(1 for row in spent if row.get("wait_s"))
         result["waited_s"] = round(sum(float(row.get("wait_s") or 0) for row in spent), 1)
         errors = {}
