@@ -38,9 +38,9 @@ def _cf():
         return dict(shape, ok=False, status=exc.code, reason=detail)
     except Exception as exc:
         return dict(shape, ok=False, reason="%s: %s" % (type(exc).__name__, str(exc)[:160]))
-    models = [m.get("name") or m.get("id") for m in (body.get("result") or [])]
+    models = sorted(m.get("name") or m.get("id") for m in (body.get("result") or []))
     return dict(shape, ok=True, status=status, success=body.get("success"),
-                count=len(models), sample=models[:8])
+                count=len(models), models=models)
 
 
 def build(engine_app, key):
