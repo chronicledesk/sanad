@@ -9,11 +9,13 @@ import io
 import json
 import os
 import secrets
+import threading
 import time
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 
 import db
+import ae_jobs
 import model
 import ocr
 import worker
@@ -108,6 +110,7 @@ def health():
     jobs = db.q("SELECT state, count(*) AS n FROM jobs GROUP BY state", one=True)
     return jsonify({"ok": ok, "explanations": row["n"] if row else 0,
                     "jobs": jobs, "model": model.MODEL,
+                    "ae_jobs": ae_jobs.counts(),
                     "commit": os.environ.get("RENDER_GIT_COMMIT", "")[:8]})
 
 
@@ -850,5 +853,21 @@ def _mount_assignment_engine():
 
 _mount_assignment_engine()
 
+
+def _ae_guard():
+    """Fail engine runs the host can see have outlived their deadline."""
+    try:
+        ae_jobs.ensure()
+    except Exception:
+        pass
+    while True:
+        try:
+            ae_jobs.sweep()
+        except Exception:
+            pass
+        time.sleep(60)
+
+
+threading.Thread(target=_ae_guard, daemon=True, name="ae-guard").start()
 
 worker.start()

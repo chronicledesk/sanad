@@ -161,3 +161,18 @@ CREATE INDEX IF NOT EXISTS plan_items_day ON plan_items (student_id, day);
 -- Which quiz question the mistake item refers to, so the planner can take the
 -- student straight to that question instead of the top of the page.
 ALTER TABLE plan_items ADD COLUMN IF NOT EXISTS q_index int;
+
+-- The host's own record of assignment engine runs. The engine keeps its jobs in
+-- process memory, so a run that hangs inside a provider call looks alive forever and
+-- a restart erases it. This is the host's copy: what was submitted, its deadline, and
+-- the last thing known about it, so a stale run can be failed here instead of trusted.
+CREATE TABLE IF NOT EXISTS ae_jobs (
+  id           text PRIMARY KEY,
+  brief        text,
+  submitted_at timestamptz NOT NULL DEFAULT now(),
+  deadline_s   integer NOT NULL DEFAULT 1800,
+  status       text NOT NULL DEFAULT 'running',
+  stage        text,
+  note         text,
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
