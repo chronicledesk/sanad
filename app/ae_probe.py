@@ -37,7 +37,7 @@ def build(engine_app, key):
                                       ("Content-Length", str(len(body)))])
             return [body]
         if op == "start":
-            payload = json.dumps({"brief": BRIEF, "max_calls": 80, "deadline_s": 900}).encode()
+            payload = json.dumps({"brief": BRIEF, "max_calls": 80, "deadline_s": 1800}).encode()
             resp = client.post("/assignment-engine/jobs", data=payload,
                                content_type="application/json", headers=headers)
         elif op == "status" and job:
