@@ -575,6 +575,47 @@ def home():
     return jsonify({"books": books, "tasks": tasks, "notes": notes, "progress": progress})
 
 
+@app.get("/api/search")
+def search():
+    """Find a term across every page explanation this student's books already have.
+
+    Explanations are stored once per book and page, so a search here costs no model
+    call: it reads rows that already exist. Matching is a plain substring over the
+    stored payload, which handles Arabic as typed, with or without diacritics.
+    """
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 2:
+        return jsonify({"q": q, "count": 0, "results": []})
+    like = "%" + q + "%"
+    rows = db.q("""SELECT e.sha, e.page, e.payload, b.title
+                     FROM explanations e LEFT JOIN books b ON b.sha = e.sha
+                    WHERE e.payload::text ILIKE %s
+                    ORDER BY e.page LIMIT 60""", (like,))
+    out, seen = [], set()
+    for r in rows:
+        key = (r["sha"], r["page"])
+        if key in seen:
+            continue
+        seen.add(key)
+        payload = r["payload"] or {}
+        heading = ""
+        for sec in (payload.get("sections") or []):
+            if q.lower() in json.dumps(sec, ensure_ascii=False).lower():
+                heading = (sec.get("heading") or "").strip()
+                break
+        if not heading:
+            for point in (payload.get("key_points") or []):
+                if q.lower() in str(point).lower():
+                    heading = ""
+                    break
+        blob = json.dumps(payload, ensure_ascii=False)
+        i = blob.lower().find(q.lower())
+        snippet = blob[max(0, i - 90): i + 150] if i >= 0 else blob[:200]
+        out.append({"sha": r["sha"], "page": r["page"], "title": r["title"] or "",
+                    "heading": heading, "snippet": snippet})
+    return jsonify({"q": q, "count": len(out), "results": out[:20]})
+
+
 @app.get("/api/questions")
 def my_questions():
     """Everything he has asked, across every book, newest first.

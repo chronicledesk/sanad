@@ -128,6 +128,15 @@ async function home() {
     ${(h.notes || []).map(n => `<p class="tiny">${esc(n)}</p>`).join('')}
   </div>
   <div class="card">
+    <h2 style="margin-top:0">دوّر في اللي اتشرح</h2>
+    <p class="tiny">اكتب مصطلح أو كلمة، وهتلاقيها في أي صفحة اتشرحت من كتبك. البحث ده مش بيكلف أي حاجة ومش بياخد وقت.</p>
+    <div class="row" style="margin-top:8px">
+      <input type="text" id="sq" placeholder="مثال: مفصل الورك" style="max-width:320px">
+      <button id="sqBtn">دوّر</button>
+    </div>
+    <div id="sqOut" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
     <h2 style="margin-top:0">كتبك</h2>
     <p class="tiny">الكتاب الإنجليزي بتاعك، وكل صفحة تشرحها مرة واحدة تفضل لكل الطلبة اللي عندهم نفس الكتاب.</p>
     <div class="row" style="margin-top:8px">
@@ -140,6 +149,28 @@ async function home() {
   </div>
   ${books}
   <div class="tiny" style="text-align:center;margin:18px 0">سـند</div>`;
+  const runSearch = async () => {
+    const q = (document.getElementById('sq').value || '').trim();
+    const out = document.getElementById('sqOut');
+    if (q.length < 2) { out.innerHTML = '<p class="tiny">اكتب حرفين على الأقل.</p>'; return; }
+    out.innerHTML = '<p class="tiny">بدوّر...</p>';
+    try {
+      const r = await api('/api/search?q=' + encodeURIComponent(q));
+      if (!r.count) { out.innerHTML = '<p class="tiny">مفيش نتيجة للكلمة دي في الصفحات المشروحة لحد دلوقتي.</p>'; return; }
+      out.innerHTML = `<div class="tiny">${r.count} صفحة فيها "${esc(q)}"</div>` + r.results.map(x => `
+        <div style="padding:10px 2px;border-bottom:1px solid #eef1ee;cursor:pointer"
+             onclick="openPage('${x.sha}',${x.page})">
+          <div><span style="color:#0f6b60;font-weight:700">صفحة ${x.page}</span>
+            ${x.heading ? ` · ${esc(x.heading)}` : ''}
+            <span class="tiny"> ${esc(x.title)}</span></div>
+          <div class="tiny">...${esc(x.snippet)}...</div>
+        </div>`).join('');
+    } catch (e) {
+      out.innerHTML = '<p class="tiny">مش عارف أدوّر دلوقتي، جرّب تاني.</p>';
+    }
+  };
+  document.getElementById('sqBtn').onclick = runSearch;
+  document.getElementById('sq').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') runSearch(); });
   document.getElementById('upBtn').onclick = () => uploadFrom('upFile', 'upMsg');
   document.getElementById('upFile').onchange = (ev) => {
     const f = ev.target.files[0];
