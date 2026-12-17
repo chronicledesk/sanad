@@ -205,7 +205,9 @@ def _duration(text):
 # "daily limit". A live run burned ten minutes and 31 attempts on that (2026-12-16).
 QUOTA_MARKERS = ("exceeded your current quota", "resource_exhausted", "quota_exceeded",
                  "insufficient_quota", "daily limit", "daily quota", "per day", "per-day",
-                 "perday", "tokens per day", "billing details", "free tier")
+                 "perday", "tokens per day", "billing details", "free tier",
+                 # workers ai: "you have used up your daily free allocation of 10,000 neurons"
+                 "daily free allocation", "neurons", "out of quota")
 
 
 def quota_exhausted(body=""):

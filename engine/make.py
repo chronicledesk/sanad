@@ -39,9 +39,9 @@ COST = {"brief": 30, "plan": 90, "sources": 100, "material": 60, "phases": 5,
         "fallback": 5, "decide": 2, "assemble": 30, "render": 45}
 # sections per call. One call per section cost a ten-section deck 42 provider calls, and a
 # student's free tier cannot absorb that (main 2026-12-16 13:54).
-MATERIAL_BATCH = int(os.environ.get("AE_BATCH", "3"))
-DESIGN_BATCH = int(os.environ.get("AE_DESIGN_BATCH", "2"))
-REVIEW_BATCH = int(os.environ.get("AE_CRITIC_BATCH", "3"))
+MATERIAL_BATCH = int(os.environ.get("AE_BATCH", "4"))
+DESIGN_BATCH = int(os.environ.get("AE_DESIGN_BATCH", "3"))
+REVIEW_BATCH = int(os.environ.get("AE_CRITIC_BATCH", "4"))
 T0 = time.time()
 
 # A deck made for a demo carries a neutral placeholder, never the owner's real name: his
@@ -242,12 +242,13 @@ def next_step(st):
     todo = [sid for sid in (st.get("redesigned") or []) if sid not in (st.get("rechecked") or {})]
     if todo:
         return ("recheck", todo[:REVIEW_BATCH])
-    # two rewrites per section, then stop: a critic that rejects twice for the same reason is
-    # telling us about the critic as much as the slide (main, 2026-12-14 13:39)
+    # one rewrite per section, then stop: a critic that rejects the same slide twice is telling
+    # us about the critic as much as the slide, and each rewrite is a call and a recheck pair
+    # out of a 10,000-neuron day (main, 2026-12-14 13:39; budget 2026-12-17)
     for s in secs:
         sid = s["id"]
         got = (st.get("rechecked") or {}).get(sid) or (st.get("verdicts") or {}).get(sid) or {}
-        if got.get("verdict") != "accept" and (st.get("rewrite_tries") or {}).get(sid, 0) < 2:
+        if got.get("verdict") != "accept" and (st.get("rewrite_tries") or {}).get(sid, 0) < 1:
             return ("rewrite", sid)
     if not st.get("review"):
         return ("decide",)

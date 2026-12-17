@@ -80,23 +80,50 @@ retrying and without waiting: a live run spent ten minutes and 31 attempts learn
 "per minute", "per second" or RPM is read as throttling even when it also mentions a quota.
 
 ## What a deck costs
-Measured on a real eight-section deck, with the model replayed so the count is the engine's
-own state machine (`python3 qa/callcount_test.py`): **14 provider calls** for a structured
-brief, 15 for a sentence brief (one call turns the sentence into fields). Ten sections land at
-about 18. The calls are:
+Measured with the model replayed, so the count is the engine's own state machine
+(`python3 qa/callcount_test.py`), on an eight-section deck:
 
 | stage | calls | note |
 | --- | --- | --- |
 | brief | 0 or 1 | 0 when the payload carries the fields |
 | plan | 1 | up to 3 if the plan check rejects it |
-| sources | 0 | open-access fetch, no model |
-| material | 1 per 3 sections | `AE_BATCH` |
+| sources | 0 | two open-access sources, no model |
+| material | 1 per 4 sections | `AE_BATCH` |
 | phases | 0 | read out of the protocol text by regex |
-| design | 1 per 2 sections | `AE_DESIGN_BATCH` |
-| review | 2 per 3 sections | two independent votes per section, always |
-| rewrite / recheck | 1 per rejected section / 2 per 3 rewritten | only when the critic rejects |
+| design | 1 per 3 sections | `AE_DESIGN_BATCH` |
+| review | 2 per 4 sections | two independent votes per section, always |
+| rewrite / recheck | 1 per rejected section / 2 per 4 rewritten | only when the critic rejects |
 
-A rewrite round on every section adds roughly one call per section plus a recheck batch.
+**Ten calls for eight sections**, and the plan asks for the bottom of the range the gate accepts
+(eight sections for a 10..12 brief) because every section costs three more calls.
+
+## What one deck costs in neurons
+Cloudflare's free allocation is **10,000 neurons a day**, reset at 00:00 UTC
+(developers.cloudflare.com/workers-ai/platform/pricing, read 2026-12-17). The same page gives the
+rate per model, and output is what costs:
+
+| model | neurons per M input | neurons per M output |
+| --- | --- | --- |
+| `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | 26,668 | 204,805 |
+| `@cf/openai/gpt-oss-120b` | 31,818 | 68,182 |
+| `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | 4,119 | 34,868 |
+
+A measured eight-section deck, characters counted and tokens estimated at 3.2 characters per
+token (mixed Arabic and JSON):
+
+| case | calls | tokens in / out | llama-3.3-70b | gpt-oss-120b |
+| --- | --- | --- | --- | --- |
+| every section accepted | 10 | 38k / 10k | 3,072 (31% of a day) | 1,885 (19%) |
+| one section rejected once | 13 | 42k / 11k | 3,350 (34%) | 2,078 (21%) |
+| every section rejected once | 22 | 56k / 14k | 4,308 (43%) | 2,708 (27%) |
+
+So one full job, including a rewrite round on every section, fits inside a single day with room
+for a second attempt. Before this pass the same clean deck cost 14 calls and 3,285 neurons, and
+the live run that reached assembly used 60 calls.
+
+The model id is the deployment's choice, not the package's. `@cf/openai/gpt-oss-120b` costs 40%
+fewer neurons for the same job than the 70B llama, because its output rate is a third; that is
+the cheapest way to buy headroom without touching the pipeline.
 
 ## Sources: two of them, and a report when they fail
 Europe PMC is the rich source: the plan's section keys are searched and the open-access full
@@ -137,10 +164,10 @@ returned and the range wanted ("You returned 7 sections. Return between 8 and 12
 in the deck's own language; the retry used to re-ask the same question.
 
 Ceilings are sized for the worst case, because 1800 tokens cut a ten-section plan off
-mid-object on 2026-12-16: `AE_PLAN_TOKENS` 4000, `AE_MATERIAL_TOKENS` 2500, `AE_DESIGN_TOKENS`
-3000, `AE_CRITIC_TOKENS` 1200 per section in a review call, brief 800. A real run used at most
-443 completion tokens for a material batch and 459 for a design call, so these are ceilings
-with room, not targets.
+mid-object on 2026-12-16: `AE_PLAN_TOKENS` 2500, `AE_MATERIAL_TOKENS` 1500, `AE_DESIGN_TOKENS`
+2000, `AE_CRITIC_TOKENS` 700 per section in a review call, brief 800. A measured eight-section
+plan is about 1,400 completion tokens, so these are ceilings with room, not targets, and a
+truncation still doubles the ceiling once before it gives up.
 
 ## Timeouts, and the watchdog that ends a run
 Every provider request has a total wall-clock cap: `AE_HTTP_TIMEOUT`, default **90 s**, handed

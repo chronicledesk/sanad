@@ -160,8 +160,14 @@ check("json mode is carried by the prompt, since there is no switch",
 cf_refused = {"success": False, "errors": [{"code": 3036, "message": "Account is out of quota"}],
               "result": None}
 text, err, rows, slept, seen = drive([cf_refused], provider="cloudflare", env=CF_ENV)
-check("a cloudflare refusal is reported, not read as an empty reply",
-      "cloudflare refused" in str(err) and "out of quota" in str(err), str(err))
+check("a cloudflare quota refusal is QUOTA_EXHAUSTED, not a retry",
+      "QUOTA_EXHAUSTED" in str(err) and len(seen) == 1 and slept == [],
+      "err=%r calls=%d" % (err, len(seen)))
+
+cf_bad = {"success": False, "errors": [{"code": 5007, "message": "No such model"}], "result": None}
+text, err, rows, slept, seen = drive([cf_bad], provider="cloudflare", env=CF_ENV)
+check("any other cloudflare refusal is reported, not read as an empty reply",
+      "cloudflare refused" in str(err) and "No such model" in str(err), str(err))
 
 # 6. a JSON reply inside a markdown fence still parses
 check("a fenced JSON reply parses", providers.parse_json('```json\n{"a": 1}\n```') == {"a": 1})

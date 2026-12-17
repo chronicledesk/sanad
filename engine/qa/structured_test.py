@@ -185,11 +185,14 @@ finally:
     providers.call = saved_call
     providers.LOG.clear()
 
-# 5. the ceilings are sized for a ten-section plan, not for the average reply
-check("the plan ceiling is sized for a ten-section plan", engine.PLAN_TOKENS >= 4000,
+# 5. the ceilings are sized for the job the gate actually asks for. The plan now asks for the
+# bottom of the range (eight sections for a 10..12 brief), and a measured eight-section plan is
+# about 1,400 completion tokens, so 2,500 is headroom rather than a squeeze; a truncation still
+# doubles the ceiling once before it gives up.
+check("the plan ceiling covers a measured eight-section plan", engine.PLAN_TOKENS >= 2500,
       str(engine.PLAN_TOKENS))
-check("material and design ceilings were raised", engine.MATERIAL_TOKENS >= 2500
-      and engine.DESIGN_TOKENS >= 3000, "%d/%d" % (engine.MATERIAL_TOKENS, engine.DESIGN_TOKENS))
+check("material and design ceilings fit the smaller job", engine.MATERIAL_TOKENS >= 1500
+      and engine.DESIGN_TOKENS >= 2000, "%d/%d" % (engine.MATERIAL_TOKENS, engine.DESIGN_TOKENS))
 
 print()
 print("PASS" if not FAILS else "FAIL (%d): %s" % (len(FAILS), ", ".join(FAILS)))

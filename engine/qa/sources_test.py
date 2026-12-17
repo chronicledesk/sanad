@@ -177,9 +177,14 @@ check("the sources stage fails with the report, not with 'sources'",
 issues = [{"code": "plan.section_count", "where": "plan", "detail": "sections=7 outside 8..12"}]
 text = make.engine._plan_fix({"language": "en", "slide_range": [10, 12]}, issues, 7)
 check("the plan retry spells out the count it wants",
-      "You returned 7 sections. Return between 8 and 12 sections." in text, text)
+      "You returned 7 sections. Return exactly 8 sections (the deck allows 8 to 12)." in text, text)
 text_ar = make.engine._plan_fix({"language": "ar", "slide_range": [10, 12]}, issues, 7)
-check("and does the same in Arabic", "أرجع من 8 إلى 12 شريحة" in text_ar, text_ar)
+check("and does the same in Arabic", "أرجع 8 قسمًا بالضبط" in text_ar, text_ar)
+# the plan prompt itself must not contradict the gate: it used to say "6 to 9 sections"
+prompt = make.engine._plan_prompt_en({"course": "c", "topic": "t", "raw_brief": "b",
+                                     "slide_range": [10, 12]})
+check("the plan prompt asks for the gate's own count",
+      "exactly 8" in prompt and "6 to 9" not in prompt, prompt[:400])
 
 print()
 print("PASS" if not FAILS else "FAIL (%d): %s" % (len(FAILS), ", ".join(FAILS)))

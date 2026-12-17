@@ -56,6 +56,11 @@ provider call, a background job, or a second consumer of any free tier.
 - Known blocker at that point: the plan stage capped completion at 1,800 tokens, so a
   ten-section plan was truncated at character 5,520 and every retry produced unparseable JSON.
 
+- Assignment engine model on Cloudflare Workers AI: `@cf/openai/gpt-oss-120b`, chosen for cost
+  (1,885 neurons per job against 3,072 on the llama 70b) and quality. Fallback if structured
+  output fails twice inside one job: `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. The daily free
+  allocation is 10,000 neurons, so one job plus one retry fits and a third does not.
+
 ## Deploys
 
 - Auto-deploy is off. Every deploy is a manual "Deploy latest commit" in the Render

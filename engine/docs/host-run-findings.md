@@ -193,3 +193,30 @@ Still unproven: a live run on any provider, and the deck's visual quality.
 
 Still unproven: a live run on any provider, and the deck's visual quality. The next host run is
 the first with both sources in place.
+
+## 16. What the 2026-12-17 13:05 archive changes (fitting inside one Workers AI day)
+The run that reached assembly used 60 calls and 731 s, and the next one got 31 RATE_LIMITED back
+because the day's 10,000 neurons were gone. This pass makes the job smaller; the provider is
+unchanged.
+
+1. **The plan asks for the bottom of the gate's range**, not the middle: eight sections for a
+   10..12 brief, via `engine.section_target()`. The plan prompt also used to say "6 to 9
+   sections" while the gate wanted 8 to 12 - that contradiction, not the model, is why two live
+   attempts came back with seven sections. The prompt, the retry instruction and the gate now
+   agree.
+2. **Wider calls, fewer of them:** material 4 sections per call, design 3, review 4 (two votes
+   kept). 14 calls -> 10 for the same eight-section deck.
+3. **Less per call:** three claims per section instead of four to six, four source excerpts for
+   material and three for design (70 words each), critic evidence four quotes and 900-character
+   notes instead of eight and 1,800.
+4. **One rewrite per section** instead of two, each rewrite being a call plus a recheck pair.
+5. **Ceilings re-sized:** plan 2,500, material 1,500, design 2,000, critic 700 per section.
+6. **Cloudflare's daily-neuron 429 now reads as QUOTA_EXHAUSTED** ("daily free allocation",
+   "neurons", "out of quota", error code 3036) instead of 31 waits.
+7. **Measured, offline, with the model replayed** (`qa/callcount_test.py`, `QA_REJECT=n` for the
+   rewrite paths): clean 10 calls / 38k in / 10k out = 3,072 neurons on llama-3.3-70b-fp8-fast
+   (31% of a day) and 1,885 on gpt-oss-120b (19%); every section rejected once = 22 calls and
+   4,308 neurons (43%). Neuron rates are Cloudflare's published table, read 2026-12-17.
+
+Still unproven: a live run, and the deck's visual quality. Assembly with Liberation Sans present
+is untested from here.

@@ -26,6 +26,18 @@ SYSTEM = (
 )
 
 
+def section_target(brief):
+    """How many sections to ask for: the bottom of the range the gate accepts.
+
+    The gate accepts [slide_range[0] - 2, slide_range[1]], and every section costs calls and
+    tokens through material, design and review, so the cheap end of that range is the target.
+    The plan prompt used to hardcode "6 to 9 sections" while the gate wanted 8 to 12, which is
+    why two live attempts came back with seven (2026-12-17).
+    """
+    lo, hi = brief.get("slide_range") or [10, 12]
+    return max(6, min(int(hi), int(lo) - 2))
+
+
 def _batches(items, n):
     for i in range(0, len(items), n):
         yield items[i:i + n]
@@ -33,13 +45,14 @@ def _batches(items, n):
 
 def _plan_prompt(b):
     lo, hi = b["slide_range"]
+    n, lo2 = section_target(b), max(6, b["slide_range"][0] - 2)
     return f"""اكتب خطة عرض تقديمي جامعي من البريف التالي.
 
 المادة: {b['course']}
 الموضوع: {b['topic']}
 البريف كما وصل من الطالب:
 \"\"\"{b['raw_brief']}\"\"\"
-عدد السلايدات المطلوب: من {lo} إلى {hi}
+عدد السلايدات المطلوب: {n} قسمًا بالضبط (المدى المقبول {lo2} إلى {hi})
 اللغة: العربية، والمصطلحات الإنجليزية بالإنجليزي فقط عند الضرورة.
 
 أرجع JSON فقط بهذا الشكل:
@@ -51,7 +64,7 @@ def _plan_prompt(b):
  "glossary":["ACL","ROM"]}}
 
 قواعد ملزمة:
-- من 6 إلى 9 أقسام، كل عنوان قصير (60 حرفًا كحد أقصى) ومختلف عن الباقي.
+- {n} أقسام بالضبط، كل عنوان قصير (60 حرفًا كحد أقصى) ومختلف عن الباقي.
 - keywords_en: من 2 إلى 5 مصطلحات إنجليزية للبحث في المصادر العلمية عن هذا القسم.
 - مجموع أوزان rubric = 100 بالضبط.
 - glossary: كل كلمة إنجليزية يُسمح بظهورها في الشرائح، غيرها ممنوع.
@@ -67,36 +80,39 @@ def _plan_fix(b, issues, count=None):
     lo, hi = b.get("slide_range") or [10, 12]
     lo = max(6, int(lo) - 2)
     hi = int(hi)
+    n = section_target(b)
     if (b.get("language") or "ar") != "ar":
         lines = ["", "", "Your previous reply was rejected. Fix exactly these and return the "
                  "whole JSON object again:"]
         for i in issues:
             lines.append("- %s at %s: %s" % (i.get("code"), i.get("where"), i.get("detail")))
-        if count is not None and not (lo <= count <= hi):
-            lines.append("You returned %d sections. Return between %d and %d sections."
-                         % (count, lo, hi))
+        if count is not None and count != n:
+            lines.append("You returned %d sections. Return exactly %d sections (the deck allows "
+                         "%d to %d)." % (count, n, lo, hi))
         else:
-            lines.append("Return between %d and %d sections." % (lo, hi))
+            lines.append("Return exactly %d sections (the deck allows %d to %d)." % (n, lo, hi))
         return "\n".join(lines)
     lines = ["", "", "الرد السابق لم يُقبل. أصلح هذه النقاط بالتحديد وأرجع كائن JSON كاملًا:"]
     for i in issues:
         lines.append("- %s عند %s: %s" % (i.get("code"), i.get("where"), i.get("detail")))
-    if count is not None and not (lo <= count <= hi):
-        lines.append("أرجعت %d شريحة. أرجع من %d إلى %d شريحة." % (count, lo, hi))
+    if count is not None and count != n:
+        lines.append("أرجعت %d قسمًا. أرجع %d قسمًا بالضبط (المدى المقبول %d إلى %d)."
+                     % (count, n, lo, hi))
     else:
-        lines.append("أرجع من %d إلى %d شريحة." % (lo, hi))
+        lines.append("أرجع %d قسمًا بالضبط (المدى المقبول %d إلى %d)." % (n, lo, hi))
     return "\n".join(lines)
 
 
 def _plan_prompt_en(b):
     lo, hi = b["slide_range"]
+    n, lo2 = section_target(b), max(6, b["slide_range"][0] - 2)
     return f"""Write the plan for a university presentation from the brief below.
 
 Course: {b['course']}
 Topic: {b['topic']}
 The brief as the student wrote it:
 \"\"\"{b['raw_brief']}\"\"\"
-Slides requested: {lo} to {hi}
+Sections requested: exactly {n} (the deck allows {lo2} to {hi})
 Language: English. Every title, objective, goal and required point is in English.
 
 Return JSON only in this shape:
@@ -108,7 +124,7 @@ Return JSON only in this shape:
  "glossary":["ROM","ER","IR"]}}
 
 Binding rules:
-- 6 to 9 sections, each title short (60 characters max) and different from the others.
+- Exactly {n} sections, each title short (60 characters max) and different from the others.
 - keywords_en: 2 to 5 English search terms for finding scientific sources on that section.
 - rubric weights add up to exactly 100.
 - glossary: every English word allowed to appear on the slides; anything else is refused.
@@ -122,10 +138,14 @@ Binding rules:
 # Sized for the worst case, not the average: a plan for a ten-section deck carries ten slide
 # titles, goals, must-cover lists and a rubric, and 1800 tokens cut one off mid-object
 # (2026-12-16). These are ceilings; a run that needs less still stops at the JSON's end.
-PLAN_TOKENS = int(os.environ.get("AE_PLAN_TOKENS", "4000"))
-MATERIAL_TOKENS = int(os.environ.get("AE_MATERIAL_TOKENS", "2500"))
-DESIGN_TOKENS = int(os.environ.get("AE_DESIGN_TOKENS", "3000"))
-CRITIC_TOKENS = int(os.environ.get("AE_CRITIC_TOKENS", "1200"))
+PLAN_TOKENS = int(os.environ.get("AE_PLAN_TOKENS", "2500"))
+MATERIAL_TOKENS = int(os.environ.get("AE_MATERIAL_TOKENS", "1500"))
+DESIGN_TOKENS = int(os.environ.get("AE_DESIGN_TOKENS", "2000"))
+CRITIC_TOKENS = int(os.environ.get("AE_CRITIC_TOKENS", "700"))
+# how much source text each call carries: every extra excerpt is paid for on every call that
+# reads it, and a Workers AI day is 10,000 neurons (main 2026-12-17 12:54)
+MATERIAL_CHUNKS = int(os.environ.get("AE_MATERIAL_CHUNKS", "4"))
+DESIGN_CHUNKS = int(os.environ.get("AE_DESIGN_CHUNKS", "3"))
 
 
 class Run:
@@ -135,8 +155,8 @@ class Run:
         self.provider = provider or os.environ.get("AE_PROVIDER", "free")
         # sections per call: three sections to a material call and three to a critic call is
         # what keeps one deck inside a student's daily quota (main 2026-12-16 13:54)
-        self.batch = int(os.environ.get("AE_BATCH", "3"))
-        self.critic_batch = int(os.environ.get("AE_CRITIC_BATCH", "3"))
+        self.batch = int(os.environ.get("AE_BATCH", "4"))
+        self.critic_batch = int(os.environ.get("AE_CRITIC_BATCH", "4"))
         self.plan = None
         self.claims = {}
         self.bodies = {}
@@ -317,7 +337,7 @@ class Run:
     def _material_prompt(self, sections):
         blocks = []
         for sec in sections:
-            chunks = self._retrieve(sec)
+            chunks = self._retrieve(sec, k=MATERIAL_CHUNKS)
             block = "\n\n".join("[%s] %s" % (c["source_id"], c["text"]) for c in chunks)
             blocks.append(f"""### {sec['id']} | «{sec['title_ar']}»
 الهدف: {sec['goal']}
@@ -335,7 +355,7 @@ class Run:
 لازم قسم لكل معرّف من: {ids}.
 
 قواعد:
-- من 4 إلى 6 حقائق لكل قسم، كل حقيقة جملة واحدة قصيرة (أقل من 90 حرفًا)،
+- ثلاث حقائق لكل قسم بالضبط، كل حقيقة جملة واحدة قصيرة (أقل من 90 حرفًا)،
   ومن مصدرين مختلفين على الأقل: لا تجعل كل الحقائق من مصدر واحد.
 - quote منسوخ حرفيًا من المقتطف (10 كلمات على الأقل)، بدون ترجمة وبدون تعديل.
 - كل رقم في claim_ar لازم يكون موجودًا في quote أو حوله في نفس المقتطف.
@@ -402,7 +422,7 @@ class Run:
                     self.on_progress()
 
         for sec in retry:  # one isolated retry per failed section
-            chunks = self._retrieve(sec)
+            chunks = self._retrieve(sec, k=MATERIAL_CHUNKS)
             block = "\n\n".join("[%s] %s" % (c["source_id"], c["text"]) for c in chunks)
             prompt = f"""استخرج الحقائق الموثقة لشريحة واحدة عنوانها «{sec['title_ar']}».
 الهدف: {sec['goal']}
@@ -598,12 +618,12 @@ class Run:
                 "must_cover": s["must_cover"],
                 "bullets": spec.get("bullets") or [],
                 "visual": spec.get("visual") or {},
-                "notes": _cut(spec.get("notes") or "", 1800),
+                "notes": _cut(spec.get("notes") or "", 900),
                 # the free tier refuses a prompt over 16k characters, so the critic sees a
                 # trimmed evidence set: enough quotes to judge a number, not the whole page
                 "evidence": [{"claim": c["claim_ar"],
                               "source": self.sources[c["source_id"]]["title"],
-                              "quote": c["quote"][:200]} for c in _evidence_for(self, s, spec)[:8]],
+                              "quote": c["quote"][:160]} for c in _evidence_for(self, s, spec)[:4]],
             })
         crit = [r["criterion"] for r in rubric]
         scores_tpl = ",".join('"%s":8' % c for c in crit)
@@ -1053,9 +1073,9 @@ def visual_plan(sections, lang="ar"):
 
 def _design_prompt(run, sec, issues=None, want=None):
     chunks = run._retrieve(sec)
-    chunk_txt = "\n\n".join("[%s] %s" % (c["source_id"], " ".join(c["text"].split()[:110])) for c in chunks[:4])
+    chunk_txt = "\n\n".join("[%s] %s" % (c["source_id"], " ".join(c["text"].split()[:70])) for c in chunks[:DESIGN_CHUNKS])
     # a long claim list makes the reply run past max_tokens and come back as broken JSON
-    claims = "\n".join("- %s" % c["claim_ar"] for c in (run.claims.get(sec["id"]) or [])[:12])
+    claims = "\n".join("- %s" % c["claim_ar"] for c in (run.claims.get(sec["id"]) or [])[:4])
     tpl = DESIGN_PROMPT if (run.brief.get("language") or "ar") == "ar" else DESIGN_PROMPT_EN
     prompt = tpl.format(
         sid=sec["id"], title=sec["title_ar"], goal=sec["goal"],
