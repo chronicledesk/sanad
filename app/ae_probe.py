@@ -63,7 +63,8 @@ def build(engine_app, key):
             body = json.dumps({"secret_set": bool(secret), "secret_len": len(secret),
                                "gemini_key_set": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
                                "ae_provider": os.environ.get("AE_PROVIDER") or "",
-                               "ae_gemini_model": os.environ.get("AE_GEMINI_MODEL") or ""}).encode()
+                               "ae_gemini_model": os.environ.get("AE_GEMINI_MODEL") or "",
+                               "ae_cf_model": os.environ.get("AE_CF_MODEL") or ""}).encode()
             start_response("200 OK", [("Content-Type", "application/json"),
                                       ("Content-Length", str(len(body)))])
             return [body]
