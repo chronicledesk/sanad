@@ -171,3 +171,25 @@ Still unproven: a live gemini run at these settings, and the deck's visual quali
    prompt-carried JSON, refusal handling; cloudflare preferred over gemini).
 
 Still unproven: a live run on any provider, and the deck's visual quality.
+
+## 15. What the 2026-12-17 11:30 archive changes (sources)
+1. **The sources stage survives a burst.** `_get` retries 5xx, 429 and timeouts four times with
+   1.5 s doubling; a non-429 4xx is an answer and is not retried. Before this, one Europe PMC 503
+   burst ended the run: two live runs died here with four calls in 121 s.
+2. **PubMed E-utilities is the second source.** `esearch` for ids, one `efetch` for abstracts,
+   kept when the abstract is at least 80 words and the title answers the brief. Abstract-only
+   sets carry `kind: abstract` in the manifest and are named in the report.
+3. **The failure is readable.** The stage raises `sources: N usable sources (need 3); Europe PMC:
+   ...; PubMed: ...` with hits, full texts tried, and a counted reason for every rejection
+   (off-topic, no pmcid, fetch failed (HTTP 404), too short). The reason field in the status was
+   raised to 900 characters for this, and the same report sits on the job state as
+   `sources_report`.
+4. **The plan retry says what to change:** the count returned and the range wanted, in the deck's
+   language, instead of re-asking with a bare list of issue codes.
+5. **Tests:** `qa/sources_test.py` 11 checks, offline, with urlopen replaced: a 503 burst is
+   retried, a 404 is not, PubMed carries a run when Europe PMC full texts fail, the report names
+   both sources and every rejection, an empty result explains itself, the stage raises that text,
+   and the plan retry spells out the count in English and Arabic.
+
+Still unproven: a live run on any provider, and the deck's visual quality. The next host run is
+the first with both sources in place.

@@ -98,6 +98,28 @@ about 18. The calls are:
 
 A rewrite round on every section adds roughly one call per section plus a recheck batch.
 
+## Sources: two of them, and a report when they fail
+Europe PMC is the rich source: the plan's section keys are searched and the open-access full
+texts are pulled. It also answers 503 in bursts, so every request retries 5xx, 429 and timeouts
+with backoff (four attempts, 1.5 s doubling), and a 4xx that is not 429 is taken as an answer
+(this article has no full text) and not retried.
+
+**PubMed E-utilities is the second source.** When Europe PMC does not produce enough, the module
+runs `esearch` for ids and one `efetch` for the abstracts, and keeps the ones whose abstract is
+long enough to quote (80 words) and whose title answers the brief. Abstract-only source sets are
+marked in the manifest (`kind: abstract`) and called out in the report, because quotes from an
+abstract are shorter and the material stage has less to work with.
+
+A failure at this stage says what happened, which the old `sources stage failed: sources` did not:
+
+```
+sources stage failed: sources: 3 usable sources (need 3); Europe PMC: 2 queries, 4 hits,
+2 full texts tried, rejected [fetch failed (HTTP 404) x2, off-topic x1, no pmcid x1];
+errors: HTTP 503 after 4 attempts x1; PubMed: 2 queries, 3 hits, 3 abstracts kept, ...
+```
+
+The same report is on the job state as `sources_report`.
+
 ## Structured output, and the ceiling that goes with it
 Every stage that reads JSON asks the provider to constrain the reply to JSON: gemini gets
 `responseMimeType: application/json`, groq and the keyless route get
@@ -109,6 +131,10 @@ call is retried once at twice the ceiling, and if it truncates again the stage f
 reason. A reply that will not parse at all is handed back to the model once with the parser
 message and its last 600 characters, and if that fails too the stage fails with the parser
 message and the last 200 characters in the job status.
+
+A plan that comes back with the wrong number of sections is told so, with the number it
+returned and the range wanted ("You returned 7 sections. Return between 8 and 12 sections."),
+in the deck's own language; the retry used to re-ask the same question.
 
 Ceilings are sized for the worst case, because 1800 tokens cut a ten-section plan off
 mid-object on 2026-12-16: `AE_PLAN_TOKENS` 4000, `AE_MATERIAL_TOKENS` 2500, `AE_DESIGN_TOKENS`

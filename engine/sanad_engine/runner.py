@@ -103,7 +103,7 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
                     result["reason"] = ("DEADLINE: the %s stage was stopped at the run deadline "
                                         "(%ds). %s" % (step[0], deadline_s, str(exc)[:300]))
                 else:
-                    result["reason"] = "%s stage failed: %s" % (step[0], str(exc)[:400])
+                    result["reason"] = "%s stage failed: %s" % (step[0], str(exc)[:900])
                 break
             if st.get("sources_ok") and not sources:
                 import run as runner_mod

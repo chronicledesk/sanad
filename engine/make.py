@@ -277,8 +277,12 @@ def run_step(step, st, sources, brief):
         manifest = gather.fetch_for(st["plan"], folder, want=5, topic=brief.get("topic") or "")
         st["sources_dir"] = folder
         st["sources_ok"] = bool(manifest) and len(manifest) >= 3
+        st["sources_report"] = gather.LAST_REPORT
         if not st["sources_ok"]:
-            raise RuntimeError("sources")
+            # "sources stage failed: sources" cost two live runs: the reason now says how many
+            # hits each source returned, how many texts were pulled and why the rest were
+            # thrown away (main 2026-12-17 11:20)
+            raise RuntimeError(gather.describe())
         return
 
     if kind == "plan":
@@ -538,7 +542,7 @@ def main():
             return 4
         except RuntimeError as exc:
             save(st)
-            if str(exc) == "sources":
+            if str(exc).startswith("sources"):
                 print("Not built. No usable open-access sources were found for this topic; "
                       "try a more specific topic sentence.")
                 return 5

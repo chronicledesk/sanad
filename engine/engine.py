@@ -58,6 +58,36 @@ def _plan_prompt(b):
 - لا تكتب عناوين فرعية داخل الأقسام ولا تكتب نص الشرائح هنا."""
 
 
+def _plan_fix(b, issues, count=None):
+    """What to change on a plan retry, in the deck's language, with the numbers spelled out.
+
+    Two of three live attempts came back with seven sections against an 8..12 rule, because the
+    retry re-asked the same question with a bare list of issue codes (2026-12-17).
+    """
+    lo, hi = b.get("slide_range") or [10, 12]
+    lo = max(6, int(lo) - 2)
+    hi = int(hi)
+    if (b.get("language") or "ar") != "ar":
+        lines = ["", "", "Your previous reply was rejected. Fix exactly these and return the "
+                 "whole JSON object again:"]
+        for i in issues:
+            lines.append("- %s at %s: %s" % (i.get("code"), i.get("where"), i.get("detail")))
+        if count is not None and not (lo <= count <= hi):
+            lines.append("You returned %d sections. Return between %d and %d sections."
+                         % (count, lo, hi))
+        else:
+            lines.append("Return between %d and %d sections." % (lo, hi))
+        return "\n".join(lines)
+    lines = ["", "", "الرد السابق لم يُقبل. أصلح هذه النقاط بالتحديد وأرجع كائن JSON كاملًا:"]
+    for i in issues:
+        lines.append("- %s عند %s: %s" % (i.get("code"), i.get("where"), i.get("detail")))
+    if count is not None and not (lo <= count <= hi):
+        lines.append("أرجعت %d شريحة. أرجع من %d إلى %d شريحة." % (count, lo, hi))
+    else:
+        lines.append("أرجع من %d إلى %d شريحة." % (lo, hi))
+    return "\n".join(lines)
+
+
 def _plan_prompt_en(b):
     lo, hi = b["slide_range"]
     return f"""Write the plan for a university presentation from the brief below.
@@ -167,16 +197,18 @@ class Run:
         b = self.brief
         prompt = _plan_prompt(b) if (b.get("language") or "ar") == "ar" else _plan_prompt_en(b)
         issues = []
+        count = None
         for r in range(1, rounds + 1):
             extra = ""
             if issues:
-                extra = "\n\nأصلح هذه المشاكل وأرجع JSON كاملًا:\n" + json.dumps(issues, ensure_ascii=False)
+                extra = _plan_fix(b, issues, count)
             try:
                 plan = self.ask_json("plan", prompt + extra, max_tokens=PLAN_TOKENS)
             except Exception as exc:  # noqa: BLE001
                 issues = [{"code": "plan.bad_json", "where": "plan", "detail": str(exc), "severity": "blocker"}]
                 self.say("plan", "JSON غير صالح، إعادة محاولة", round=r)
                 continue
+            count = len(plan.get("sections") or [])
             issues = checks.check_plan(plan, b)
             self.say("plan", "محاولة %d: %d ملاحظة" % (r, len(issues)), issues=[i["code"] for i in issues])
             if not issues:
