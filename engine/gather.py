@@ -8,6 +8,8 @@ the open-access hits.
 import json
 import os
 import re
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -16,10 +18,28 @@ BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 UA = {"User-Agent": "assignment-engine/1.0 (coursework pipeline)"}
 
 
-def _get(url, timeout=25):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read().decode("utf-8", "ignore")
+def _get(url, timeout=25, attempts=3):
+    """Fetch with a short retry: Europe PMC answers 503 in bursts under load.
+
+    One 503 used to fail the whole sources stage, which reads to a student as the
+    engine being broken rather than the index being busy. 5xx and timeouts are
+    retried; a 4xx is a real answer and is raised immediately.
+    """
+    last = None
+    for i in range(attempts):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read().decode("utf-8", "ignore")
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code < 500:
+                raise
+        except Exception as exc:                     # noqa: BLE001 - timeout, reset, DNS
+            last = exc
+        if i < attempts - 1:
+            time.sleep(2 + 3 * i)
+    raise last
 
 
 def search(query, n=6):
