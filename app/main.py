@@ -575,17 +575,40 @@ def home():
     return jsonify({"books": books, "tasks": tasks, "notes": notes, "progress": progress})
 
 
+def _payload_texts(payload):
+    """The readable strings inside an explanation payload, in reading order."""
+    out = []
+    for sec in (payload.get("sections") or []):
+        head = (sec.get("heading") or "").strip()
+        body = (sec.get("body") or "").strip()
+        if head:
+            out.append(("heading", head))
+        if body:
+            out.append(("body", body))
+    for point in (payload.get("key_points") or []):
+        if isinstance(point, str) and point.strip():
+            out.append(("point", point.strip()))
+    for term in (payload.get("terms") or []):
+        if isinstance(term, dict):
+            ar = (term.get("ar") or "").strip()
+            en = (term.get("en") or "").strip()
+            if ar or en:
+                out.append(("term", ("%s = %s" % (ar, en)).strip(" =")))
+    return out
+
+
 @app.get("/api/search")
 def search():
     """Find a term across every page explanation this student's books already have.
 
-    Explanations are stored once per book and page, so a search here costs no model
-    call: it reads rows that already exist. Matching is a plain substring over the
-    stored payload, which handles Arabic as typed, with or without diacritics.
+    Explanations are stored once per book and page, so a search costs no model call:
+    it reads rows that already exist. Matching runs over the readable strings inside
+    each payload, so the snippet a student sees is prose, never raw JSON.
     """
     q = (request.args.get("q") or "").strip()
     if len(q) < 2:
         return jsonify({"q": q, "count": 0, "results": []})
+    needle = q.lower()
     like = "%" + q + "%"
     rows = db.q("""SELECT e.sha, e.page, e.payload, b.title
                      FROM explanations e LEFT JOIN books b ON b.sha = e.sha
@@ -596,21 +619,26 @@ def search():
         key = (r["sha"], r["page"])
         if key in seen:
             continue
-        seen.add(key)
-        payload = r["payload"] or {}
-        heading = ""
-        for sec in (payload.get("sections") or []):
-            if q.lower() in json.dumps(sec, ensure_ascii=False).lower():
-                heading = (sec.get("heading") or "").strip()
+        texts = _payload_texts(r["payload"] or {})
+        heading, snippet = "", ""
+        for kind, text in texts:
+            i = text.lower().find(needle)
+            if i < 0:
+                continue
+            if not snippet:
+                lo, hi = max(0, i - 90), min(len(text), i + 150)
+                snippet = ("..." if lo else "") + text[lo:hi] + ("..." if hi < len(text) else "")
+            if kind == "heading":
+                heading = text
                 break
+        if not snippet:
+            continue
         if not heading:
-            for point in (payload.get("key_points") or []):
-                if q.lower() in str(point).lower():
-                    heading = ""
+            for kind, text in texts:
+                if kind == "heading":
+                    heading = text
                     break
-        blob = json.dumps(payload, ensure_ascii=False)
-        i = blob.lower().find(q.lower())
-        snippet = blob[max(0, i - 90): i + 150] if i >= 0 else blob[:200]
+        seen.add(key)
         out.append({"sha": r["sha"], "page": r["page"], "title": r["title"] or "",
                     "heading": heading, "snippet": snippet})
     return jsonify({"q": q, "count": len(out), "results": out[:20]})
