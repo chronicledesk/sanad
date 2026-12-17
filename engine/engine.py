@@ -203,7 +203,11 @@ class Run:
                    "Return the same content as one complete JSON object and nothing else. "
                    "Do not stop early and do not add prose.\nLast characters of the reply:\n%s"
                    % (str(exc)[:200], (raw or "")[-600:]))
-            raw2 = self.ask(stage, fix, section=section, max_tokens=max_tokens,
+            # the repair asks for the same content with twice the room: a reply that stopped
+            # early is the most common way a no-forced-JSON provider breaks, and re-asking with
+            # the same ceiling just truncates in the same place (2026-12-17)
+            raw2 = self.ask(stage, fix, section=section,
+                            max_tokens=min(max(int(max_tokens), 1) * 2, 8000),
                             temperature=0.1, json_mode=True)
             try:
                 return providers.parse_json(raw2)

@@ -373,7 +373,10 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 usage = result.get("usage") or {}
                 pt = int(usage.get("prompt_tokens") or 0)
                 ct = int(usage.get("completion_tokens") or 0)
-                finish = None
+                # Workers AI reports no finish reason, so a reply that used its whole ceiling is
+                # the only signal that it was cut off; without this a truncation reached the
+                # parser and read as bad JSON (2026-12-17)
+                finish = "length" if ct and ct >= int(max_tokens) else None
                 cost = 0.0
             elif provider == "gemini":
                 key = os.environ.get("GEMINI_API_KEY")

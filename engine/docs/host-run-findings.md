@@ -220,3 +220,20 @@ unchanged.
 
 Still unproven: a live run, and the deck's visual quality. Assembly with Liberation Sans present
 is untested from here.
+
+## 17. What the 2026-12-17 13:10 archive changes (the no-forced-JSON path, for gpt-oss-120b)
+1. **A truncation is now visible on Workers AI.** That API reports no finish reason, so the only
+   signal is the usage: a reply whose `completion_tokens` equals the ceiling is treated as
+   truncated and retried once at twice the ceiling. Without this, a cut-off reply reached the
+   parser and read as bad JSON.
+2. **The repair pass asks for twice the room.** A reply that will not parse is the usual failure
+   on a model with no forced-JSON switch, and re-asking at the same ceiling truncates in the same
+   place. One repair on `@cf/openai/gpt-oss-120b` costs about 145 neurons, 1.4% of the day.
+3. **Exercised offline:** `qa/noforcejson_test.py` runs the three ways a model without a forced
+   JSON switch breaks a stage - prose plus a markdown fence (parses, no repair call), a reply
+   that is not JSON (one repair at 2x, parser message and tail in the prompt), and a reply that
+   used its whole ceiling (retried as TRUNCATED at 2x).
+
+What this cannot settle: whether gpt-oss-120b's Arabic prose is as good as the llama's. That is
+a live-output question, and the first deck on that model is the test; the review will say so
+plainly and the fallback is `AE_CF_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast`.

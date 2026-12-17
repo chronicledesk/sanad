@@ -155,7 +155,9 @@ is left unconstrained.
 
 A reply that stops on the token ceiling is reported as `TRUNCATED`, never as "bad JSON": the
 call is retried once at twice the ceiling, and if it truncates again the stage fails with that
-reason. A reply that will not parse at all is handed back to the model once with the parser
+reason. Workers AI reports no finish reason, so there a reply that used its whole ceiling is
+read as truncated from its usage. The repair pass for an unparseable reply also asks for twice
+the room, because re-asking at the same ceiling truncates in the same place. A reply that will not parse at all is handed back to the model once with the parser
 message and its last 600 characters, and if that fails too the stage fails with the parser
 message and the last 200 characters in the job status.
 
