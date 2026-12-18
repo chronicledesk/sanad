@@ -97,9 +97,19 @@ provider call, a background job, or a second consumer of any free tier.
 
 ## Cloudflare Workers AI allocation
 
-- The free allocation is 10,000 neurons a day. A deck at the current size costs about 3,072
-  neurons on `@cf/meta/llama-3.3-70b-instruct-fp8-fast` and about 1,885 on
-  `@cf/openai/gpt-oss-120b` (measured 17 Dec 2026).
+- The free allocation is 10,000 neurons a day. The 1,885-neuron estimate for gpt-oss-120b
+  was wrong by more than the whole allowance. Measured on 18 Dec 2026, job
+  `58fe8bb655de4106b5606d186a50e3be`: 72 calls, 115,217 prompt tokens, 129,781 completion
+  tokens, 1,790 seconds, and it still ended on QUOTA_EXHAUSTED with zero slides. One deck
+  does not fit in one day's free allocation on this model as the pipeline stands.
+- Where it went: `design` 51 calls, `material` 18, `plan` 1, `brief` 1, `review` 1. Of those
+  calls, 32 were truncation retries (8 at 1500 tokens, 16 at 2000, 3 at 3000, 5 at 4000), each
+  one doubling the ceiling up to 8,000. The design stage is the sink: it asks for a whole slide
+  as JSON and gpt-oss spends most of the ceiling on reasoning before the answer, so the reply
+  is cut off and retried at double room, repeatedly.
+- The 30-minute deadline also bit: the run stopped at `review` with `slides: 0`. A job that
+  cannot finish inside the deadline produces nothing, so the deadline and the call budget have
+  to be planned together, not separately.
 - Observed 18 Dec 2026: the allocation did **not** return at 00:00 UTC. A run posted at
   07:38 UTC failed on its first call with `QUOTA_EXHAUSTED`, 20.8 hours after the previous
   day's last spend (10:52 UTC on 17 Dec). So the reset boundary is unconfirmed; what we are
