@@ -39,6 +39,8 @@ def check(name, ok, detail=""):
 
 CF_ENV = {"CF_API_TOKEN": "t", "CF_ACCOUNT_ID": "acct",
           "AE_CF_MODEL": "@cf/openai/gpt-oss-120b"}
+# the cloudflare branch refuses to run without these, so the test supplies them itself
+os.environ.update(CF_ENV)
 
 
 def cf_reply(text, completion_tokens):
@@ -115,8 +117,11 @@ finally:
     providers.call = saved_call
     providers.LOG.clear()
 check("a broken reply is repaired once", got == {"slides": [{"id": "s1"}]}, repr(got))
+# the ceiling the engine asks for depends on the model (a reasoning model gets a bigger one),
+# so the check is the ratio: the repair asks for twice what the first attempt asked for
 check("the repair asks for twice the room",
-      stub.max_tokens == [2000, 4000], str(stub.max_tokens))
+      len(stub.max_tokens) == 2 and stub.max_tokens[1] == 2 * stub.max_tokens[0],
+      str(stub.max_tokens))
 check("the repair carries the parser message and the tail",
       len(stub.prompts) == 2 and "not valid JSON" in stub.prompts[1]
       and "bullets" in stub.prompts[1], stub.prompts[1][-200:] if len(stub.prompts) > 1 else "no repair")

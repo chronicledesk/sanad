@@ -33,9 +33,8 @@ def check(name, ok, detail=""):
 
 CF_ENV = {"CF_API_TOKEN": "t", "CF_ACCOUNT_ID": "acct",
           "AE_CF_MODEL": "@cf/openai/gpt-oss-120b"}
-# defined here and never applied, so on a machine without a Cloudflare token in the environment
-# check 1 failed and the run then hung in the retry backoff (sanad, 2026-12-18). Offline checks
-# must run offline.
+# the cloudflare branch refuses to run without these, so the test supplies them itself: a fresh
+# extract must pass without anyone exporting anything (host, 2026-12-18)
 os.environ.update(CF_ENV)
 
 
