@@ -144,3 +144,18 @@ provider call, a background job, or a second consumer of any free tier.
 - 18 Dec 2026 11:14 UTC: a one-token call returned 200, 24 hours 22 minutes after the last
   spend. Consistent with a rolling ~24 hour window from the spend, not a calendar reset. One
   observation, so treat it as the interval to keep testing, not as a rule.
+
+## Engine version and the model choice
+
+- Mounted 18 Dec 2026: engine archive 7e1b315 (repo), commit `946d2dc`. It sizes the token
+  ceiling per model in one place (a reasoning model starts with room for thinking plus answer,
+  design 6,000 rather than 2,000, and truncation doubles once), removes the design step's own
+  retry loop, and forecasts the calls still to come after every step so a run stops early
+  instead of spending 72 calls to arrive empty at review.
+- `AE_CF_MODEL` is back to `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (set 18 Dec 2026
+  14:40 Cairo). The 10-call, 3,072-neuron budget was measured on llama, and llama is not a
+  reasoning model, so the ceiling covers the answer. gpt-oss can return once the design stage
+  budgets for reasoning and one real deck has been produced on llama.
+- `engine/qa/cfshapes_test.py` in the archive defines CF_ENV and never applies it, so on a
+  machine with no Cloudflare token it fails check 1 and then hangs in the retry backoff. The
+  mounted copy sets `os.environ.update(CF_ENV)`; the archive itself needs the same one-line fix.
