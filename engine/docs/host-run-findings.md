@@ -237,3 +237,22 @@ is untested from here.
 What this cannot settle: whether gpt-oss-120b's Arabic prose is as good as the llama's. That is
 a live-output question, and the first deck on that model is the test; the review will say so
 plainly and the fallback is `AE_CF_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast`.
+
+## 18. What the 2026-12-18 14:05 archive changes (Workers AI answers in two shapes)
+Found on the live host: on `@cf/openai/gpt-oss-120b` every call came back "empty completion
+(finish=None)" after five attempts with zero tokens, while a one-token probe on the same model
+answered 200 in the same minute.
+
+1. **Both response shapes are read.** The legacy shape nests the text in `result.response`
+   (llama-3.3); the OpenAI-compatible shape puts it in `result.choices[0].message.content`
+   (gpt-oss-120b). The engine read only the legacy one, so every gpt-oss-120b reply parsed as
+   empty. `finish_reason` is taken from `choices[0]` when the shape carries it, and the
+   usage-based truncation guard stays for the shape that does not.
+2. **A non-string content is serialised**, not dropped.
+3. **An empty 200 reply is retried once, then named** `EMPTY_COMPLETION` with the stage and the
+   provider, instead of five attempts and a message that reads like quota.
+4. **Tests:** `qa/cfshapes_test.py` 9 checks, offline: both shapes, the finish reason honoured, a
+   legacy reply that used its ceiling retried at 2x, an empty reply named after one retry, json
+   mode carried on both, structured content serialised.
+
+Still unproven: a deck on gpt-oss-120b, and its Arabic against the llama's.

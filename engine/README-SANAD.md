@@ -61,6 +61,11 @@ AE_ALLOW_GRADING_KEY=1      # only if this groq key is not the grading key
 Without a usable provider the job fails with a plain reason naming what is missing, rather
 than spending a quota it should not touch.
 
+Workers AI answers in two shapes, and the engine reads both: the legacy `result.response` that
+llama-3.3 uses, and the OpenAI-compatible `result.choices[0].message.content` that gpt-oss-120b
+uses, with `finish_reason` taken from `choices[0]` when it is there. A 200 with no text at all is
+retried once and then reported as `EMPTY_COMPLETION` naming the stage and the provider.
+
 **What Workers AI costs in reliability.** It has no switch that forces JSON, so `json_mode`
 there is one extra system instruction ("return one complete JSON object and nothing else") and
 the engine leans on three things that were built for exactly this: `parse_json` strips markdown

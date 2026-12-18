@@ -367,31 +367,35 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                                      % detail)
                     raise _Fatal("cloudflare refused the request: %s" % detail)
                 result = res.get("result") or {}
-                # Two shapes come back from Workers AI: the legacy one carries the text in
-                # result.response (llama-3.3), the OpenAI-compatible one carries it in
-                # result.choices[0].message.content (gpt-oss). Reading only the first made every
-                # gpt-oss reply look empty and failed the brief stage five times (2026-12-18).
-                choice = (result.get("choices") or [{}])[0] or {}
-                msg = choice.get("message") or {}
-                text = result.get("response")
-                if not isinstance(text, str) or not text.strip():
-                    alt = msg.get("content")
-                    if isinstance(alt, str):
-                        text = alt
-                    elif isinstance(alt, list):      # content parts
-                        text = "".join(part.get("text") or ""
-                                       for part in alt if isinstance(part, dict))
-                if not isinstance(text, str):
-                    text = json.dumps(text, ensure_ascii=False) if text is not None else ""
+                # Workers AI answers in two shapes. The legacy one nests the text in
+                # result.response (llama-3.3); the OpenAI-compatible one, which gpt-oss-120b
+                # uses, puts it in result.choices[0].message.content. Reading only the legacy
+                # shape made every gpt-oss-120b reply look empty on the live host (2026-12-18).
+                choices = result.get("choices") or []
+                text = ""
+                finish = None
+                if choices:
+                    choice = choices[0] or {}
+                    content = (choice.get("message") or {}).get("content")
+                    if isinstance(content, str):
+                        text = content
+                    elif content is not None:
+                        text = json.dumps(content, ensure_ascii=False)
+                    finish = choice.get("finish_reason")
+                if not text:
+                    legacy = result.get("response")
+                    if isinstance(legacy, str):
+                        text = legacy
+                    elif legacy is not None:
+                        text = json.dumps(legacy, ensure_ascii=False)
                 usage = result.get("usage") or {}
                 pt = int(usage.get("prompt_tokens") or 0)
                 ct = int(usage.get("completion_tokens") or 0)
-                # the legacy shape reports no finish reason, so a reply that used its whole
-                # ceiling is the only signal that it was cut off; the OpenAI shape says so
-                # directly. Without this a truncation reached the parser and read as bad JSON
-                # (2026-12-17)
-                finish = choice.get("finish_reason") or (
-                    "length" if ct and ct >= int(max_tokens) else None)
+                # a reply that used its whole ceiling is the only truncation signal when the
+                # shape carries no finish reason; without this a truncation reached the parser
+                # and read as bad JSON (2026-12-17)
+                if not finish and ct and ct >= int(max_tokens):
+                    finish = "length"
                 cost = 0.0
             elif provider == "gemini":
                 key = os.environ.get("GEMINI_API_KEY")
@@ -457,6 +461,12 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                 max_tokens = raised
                 continue
             if not text:
+                # a 200 with no text is a shape or a refusal, not something five retries fix:
+                # one retry, then a reason that names the stage and the provider
+                # (2026-12-18: five attempts, zero tokens, and it looked like quota)
+                if attempt >= 2:
+                    raise _Fatal("EMPTY_COMPLETION: the %s stage got no text back from %s "
+                                 "(finish=%s)" % (stage, provider, finish))
                 raise LLMError("empty completion (finish=%s)" % finish)
             row.update(model=model, latency_s=round(time.time() - t0, 2), prompt_tokens=pt,
                        completion_tokens=ct, cost_usd=round(cost, 6), ok=True, status=200,
