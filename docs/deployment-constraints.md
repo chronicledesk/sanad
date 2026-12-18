@@ -110,13 +110,22 @@ provider call, a background job, or a second consumer of any free tier.
 - The 30-minute deadline also bit: the run stopped at `review` with `slides: 0`. A job that
   cannot finish inside the deadline produces nothing, so the deadline and the call budget have
   to be planned together, not separately.
-- Observed 18 Dec 2026: the allocation did **not** return at 00:00 UTC. A run posted at
-  07:38 UTC failed on its first call with `QUOTA_EXHAUSTED`, 20.8 hours after the previous
-  day's last spend (10:52 UTC on 17 Dec). So the reset boundary is unconfirmed; what we are
-  measuring is the interval between the last spend and the allocation reopening.
-- Do not plan a run on the assumption that a new UTC day restores the quota. Read the quota
-  before posting a job: the probe's `quota` op spends one output token on the configured
-  model, the cheapest signal that separates "spent" from "open".
+- The provider's documented behaviour: Workers AI limits reset daily at 00:00 UTC, and the
+  dashboard is the place to read current usage. That is the rule to plan by.
+- Two observations on 18 Dec 2026 do not fit it, and they are recorded here as observations
+  with no explanation attached, not as a rule:
+  - 07:38 UTC: a job failed on its first call with `QUOTA_EXHAUSTED`, 7.6 hours after midnight
+    UTC. The previous day's last spend was 10:52 UTC on 17 Dec.
+  - 11:14 UTC: a one-token call returned 200 on the same account, 24 h 22 min after that spend.
+- So the documented reset and what the account did disagree, and the reason is unresolved. An
+  earlier "rolling 24 hours from spend" reading was a guess from these two points and is
+  withdrawn: two observations cannot tell a rolling window from a delayed accounting update, a
+  per-model bucket, or something else.
+- Whatever the cause, the cheap precheck stays: read the probe's `quota` op before posting a
+  job. It spends one output token and separates "spent" from "open". If it ever reports spent
+  when the documentation says the allowance should be fresh, capture the exact provider error
+  code and the account's usage from the dashboard before retrying, so the next discrepancy has
+  evidence rather than another theory.
 
 ## Workers AI reply shape
 
@@ -135,15 +144,6 @@ provider call, a background job, or a second consumer of any free tier.
   is `_p?op=cfcall` returning empty text, or a job failing the brief stage with
   `empty completion (finish=None)` and 0/0 tokens. The engine agent is folding the fix into its
   own repo with a test; until that ships, re-apply the patch after each archive.
-
-## Cloudflare allocation, the measured interval
-
-- 17 Dec 2026 10:52 UTC: last spend of the day.
-- 18 Dec 2026 07:38 UTC: a job failed on QUOTA_EXHAUSTED, 7.6 hours after midnight UTC, so the
-  allocation does not return at 00:00 UTC on this account.
-- 18 Dec 2026 11:14 UTC: a one-token call returned 200, 24 hours 22 minutes after the last
-  spend. Consistent with a rolling ~24 hour window from the spend, not a calendar reset. One
-  observation, so treat it as the interval to keep testing, not as a rule.
 
 ## Engine version and the model choice
 
