@@ -104,3 +104,35 @@ def ensure(sha, page, current):
         db.x("UPDATE books SET pdf=NULL WHERE sha=%s", (sha,))
         _pdf_cache["sha"], _pdf_cache["bytes"] = None, None
     return text
+
+
+def image_to_jpeg(raw, max_side=1600):
+    """Turn an uploaded photo or scan into the JPEG the transcriber reads.
+
+    A photo arrives as JPEG, PNG, BMP, TIFF or WebP depending on the phone and the browser.
+    MuPDF opens all of those except WebP, so WebP goes through Pillow first. The long side is
+    capped at 1600 px: a twelve megapixel photo transcribes no better than a two megapixel one
+    and costs several times the upload, and every byte leaves Render as billed traffic.
+    """
+    blob = raw
+    doc = None
+    try:
+        doc = fitz.open(stream=blob)
+    except Exception:
+        doc = None
+    if doc is None:
+        import io as _io
+
+        from PIL import Image
+        img = Image.open(_io.BytesIO(raw))
+        buf = _io.BytesIO()
+        img.convert("RGB").save(buf, format="JPEG", quality=90)
+        blob = buf.getvalue()
+        doc = fitz.open(stream=blob)
+    try:
+        page = doc[0]
+        long_side = max(page.rect.width, page.rect.height)
+        scale = min(1.0, float(max_side) / long_side) if long_side else 1.0
+        return page.get_pixmap(matrix=fitz.Matrix(scale, scale)).tobytes("jpeg", jpg_quality=75)
+    finally:
+        doc.close()

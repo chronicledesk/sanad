@@ -804,6 +804,26 @@ def attach():
             used = n
             if doc.page_count > n:
                 note = "قرأت أول %d صفحة من %d" % (n, doc.page_count)
+            if len(text.strip()) < 40:
+                # A scan has no text layer, so the words are only in the image. Read the
+                # first pages off their pictures rather than handing the student a dead end.
+                parts, ocr_n = [], 0
+                for i in range(min(doc.page_count, 3)):
+                    page = doc[i]
+                    long_side = max(page.rect.width, page.rect.height)
+                    scale = min(1.0, 1600.0 / long_side) if long_side else 1.0
+                    jpeg = page.get_pixmap(matrix=fitz.Matrix(scale, scale)).tobytes(
+                        "jpeg", jpg_quality=75)
+                    if ocr.looks_blank(jpeg):
+                        continue
+                    got = model.transcribe_page_image(jpeg)
+                    if got.strip():
+                        parts.append(got)
+                        ocr_n += 1
+                text = "\n".join(parts)
+                used = ocr_n
+                if ocr_n:
+                    note = "الملف صور ممسوحة، وقريت %d صفحة منه بالـ OCR" % ocr_n
             doc.close()
         elif low.endswith(".docx"):
             import re
@@ -823,13 +843,27 @@ def attach():
             used = min(len(names), 12)
         elif low.endswith((".txt", ".md", ".csv")):
             text = raw.decode("utf-8", "replace")
+        elif low.endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif")):
+            # A photo of a printed page has no text layer, so the words come off the image
+            # itself. Before this, the error message told the student to send a clear image
+            # and every image was then refused (main 2026-12-18 10:52).
+            jpeg = ocr.image_to_jpeg(raw)
+            if ocr.looks_blank(jpeg):
+                return jsonify({"error": "الصورة مفيهاش كلام مقروء، جرّب صورة أقرب وأوضح"}), 415
+            text = model.transcribe_page_image(jpeg)
+            used = 1
+            note = "الصورة اتقرأت، ولو فيه كلمة غلط صحّحها في سؤالك"
+            if not text.strip():
+                return jsonify({"error": "مقدرتش أقرا كلام في الصورة دي، جرّب صورة أقرب وأوضح"}), 415
         else:
-            return jsonify({"error": "مش قادر أقرا الصيغة دي (%s). ابعت PDF أو صورة واضحة." % name}), 415
+            return jsonify({"error": "مش قادر أقرا الصيغة دي (%s). ابعت PDF أو Word أو PowerPoint أو صورة JPG/PNG." % name}), 415
+    except model.ModelError as e:
+        return jsonify({"error": "قراءة الصورة مش متاحة دلوقتي، جرّب تاني بعد شوية"}), 503
     except Exception as e:
         return jsonify({"error": "مش قادر أقرا الملف ده"}), 415
     text = " ".join(text.split())[:20000]
     if not text.strip():
-        return jsonify({"error": "الملف مفيهوش نص مقروء (يمكن يكون صورة ممسوحة)"}), 415
+        return jsonify({"error": "مفيش كلام مقروء في الملف ده. صوّر الصفحة بالموبايل وابعتها كصورة، وأنا هقراها."}), 415
     return jsonify({"text": text, "name": name, "pages_used": used, "note": note})
 
 

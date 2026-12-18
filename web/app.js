@@ -388,15 +388,15 @@ function render(sha, page, p, provider, cached, lang, focusQ) {
   </div>
   <div class="card">
     <h2 style="margin-top:0">اسأل عن الصفحة</h2>
-    <p class="tiny">اكتب سؤالك، ولو محتاج ارفق ملف (PDF أو Word أو PowerPoint) والرد يبقى من الصفحة ومن الملف.</p>
+    <p class="tiny">اكتب سؤالك، ولو محتاج ارفق ملف (PDF أو Word أو PowerPoint أو صورة من موبايلك) والرد يبقى من الصفحة ومن الملف.</p>
     <div class="row" style="margin-top:8px">
       <input id="q" type="text" placeholder="اكتب سؤالك…" style="flex:1">
       <button id="sendQ">اسأل</button>
     </div>
     <div class="row" style="margin-top:8px">
-      <span class="fil"><input type="file" id="att">
+      <span class="fil"><input type="file" id="att" accept=".pdf,.docx,.pptx,.txt,.md,.csv,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*">
         <label for="att">ارفق ملف</label><span class="fname" id="attName"></span></span>
-      <span class="tiny">أقصى ٢٥ ميجا، وأول ٨ صفحات من الملف</span>
+      <span class="tiny">أقصى ٢٥ ميجا، وأول ٨ صفحات من الملف، والصورة بتتقرأ بالـ OCR</span>
     </div>
     <div class="tiny" id="qhint" style="margin-top:6px"></div>
     <div id="thread"></div>
