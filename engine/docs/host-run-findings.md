@@ -256,3 +256,27 @@ answered 200 in the same minute.
    mode carried on both, structured content serialised.
 
 Still unproven: a deck on gpt-oss-120b, and its Arabic against the llama's.
+
+## 19. What the 2026-12-18 14:40 archive changes (the reasoning model, the retry storm, the deadline)
+Job 58fe8bb6 on gpt-oss-120b: 72 calls, 1,790 s of an 1,800 s deadline, zero slides. Design 51
+calls, material 18, plan 1, brief 1, review 1; 32 of the design calls were truncation retries at
+ceilings doubling from 1,500 to 8,000. A reasoning model spends most of a ceiling thinking, so
+every design call was cut off and every retry walked into the same wall.
+
+1. **Per-model ceiling.** `providers.model_ceiling(base)` scales by three (floor base + 2,500,
+   cap `AE_MAX_CEILING` 12,000) when the active model looks like a reasoning one (`gpt-oss`,
+   `deepseek-r1`, `qwq`, `glm-5`, `nemotron`, `kimi-k2`, `thinking`), and `AE_REASONING=1/0`
+   overrides the name test. `Run.ask` applies it to every call, and the brief call does too.
+   llama-3.3-70b is unchanged, so tomorrow's numbers stay 10 calls and 3,072 neurons.
+2. **One retry, then report.** `stage_design(inner_retry=False)` from the module: one pass per
+   step, `design_tries < 2`, so a section costs at most two design calls and is then reported as
+   blocked. Before, the step had its own retry loop on top of the module's.
+3. **The deadline is planned.** After each step, `runner` forecasts the calls left, multiplies by
+   the measured seconds per call, and stops early with `forecast: N calls left at Xs each needs
+   about Ys, past the Zs deadline` instead of arriving empty. The forecast is on the status as
+   `budget`.
+4. **Tests:** `qa/budget_model_test.py` 12 checks, offline: reasoning detection and its overrides,
+   the scaled ceilings, a truncating section costing two calls and then being reported, and a
+   run that stops on its forecast with `budget` in the status.
+
+Still unproven: a deck, and gpt-oss-120b's Arabic. Tomorrow runs on llama-3.3-70b.

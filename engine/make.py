@@ -119,7 +119,8 @@ Rules:
                    "complete JSON object and nothing else.\nLast characters of the reply:\n%s"
                    % (last_error, raw[-600:]))
         raw = providers.call([{"role": "user", "content": ask}], stage="brief",
-                             max_tokens=800, temperature=0.2, json_mode=True)
+                             max_tokens=providers.model_ceiling(800), temperature=0.2,
+                             json_mode=True)
         try:
             data = providers.parse_json(raw)
         except Exception as exc:                            # noqa: BLE001
@@ -231,7 +232,7 @@ def next_step(st):
         return ("phases",)
     todo = [s["id"] for s in secs
             if s["id"] not in (st.get("specs") or {})
-            and (st.get("design_tries") or {}).get(s["id"], 0) < 3]
+            and (st.get("design_tries") or {}).get(s["id"], 0) < 2]
     if todo:
         return ("design", todo[:DESIGN_BATCH])
     if any(s["id"] not in (st.get("specs") or {}) for s in secs):
@@ -320,7 +321,9 @@ def run_step(step, st, sources, brief):
         sids = _ids(step)
         os.environ["AE_ONLY"] = ",".join(sids)
         try:
-            engine.stage_design(run, batch=DESIGN_BATCH, rounds=2)
+            # one pass per step: the step itself is the retry, and a second loop inside it is
+            # how 51 design calls happened for eight slides (2026-12-18)
+            engine.stage_design(run, batch=DESIGN_BATCH, rounds=1, inner_retry=False)
         finally:
             os.environ.pop("AE_ONLY", None)
         runner.collect(run, st)

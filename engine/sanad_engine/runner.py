@@ -18,6 +18,31 @@ class _Budget(Exception):
     pass
 
 
+def _remaining_calls(st, pipeline):
+    """Roughly how many provider calls the rest of this run still needs.
+
+    Uses the same ledger the call budget was measured with: two design tries per section
+    without a spec, two review votes per batch of unreviewed sections, one rewrite per rejected
+    section and a recheck pair per batch, plus assembly.
+    """
+    secs = (st.get("plan") or {}).get("sections") or []
+    specs = st.get("specs") or {}
+    verdicts = st.get("verdicts") or {}
+    rechecked = st.get("rechecked") or {}
+    redesigned = st.get("redesigned") or []
+    review_batch = max(1, int(getattr(pipeline, "REVIEW_BATCH", 4)))
+    missing = [s for s in secs if s["id"] not in specs]
+    unreviewed = [s for s in secs if s["id"] not in verdicts]
+    to_recheck = [sid for sid in redesigned if sid not in rechecked]
+    calls = len(missing) * 2
+    calls += 2 * ((len(unreviewed) + review_batch - 1) // review_batch)
+    calls += len(redesigned)
+    calls += 2 * ((len(to_recheck) + review_batch - 1) // review_batch)
+    if secs:
+        calls += 1                       # assemble
+    return calls
+
+
 def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadline_s=None,
              keep_workdir=False):
     """Run the pipeline for one brief.
@@ -38,7 +63,8 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
     result = {"ok": False, "reason": "", "pptx": None, "pdf": None, "slides": 0,
               "review": None, "flagged": [], "provider": None, "calls": 0, "seconds": 0.0,
               "tokens": {"prompt": 0, "completion": 0}, "by_stage": {}, "stage": "",
-              "waits": 0, "waited_s": 0.0, "errors": {}, "quota_exhausted": False}
+              "waits": 0, "waited_s": 0.0, "errors": {}, "quota_exhausted": False,
+              "budget": {}}
 
     chosen, creds, why = providers_env.resolve(key_provider=key_provider, want=provider)
     if chosen is None:
@@ -108,6 +134,21 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
             if st.get("sources_ok") and not sources:
                 import run as runner_mod
                 sources = runner_mod.load_sources(st["sources_dir"])
+            # a run that cannot finish inside its deadline should stop and say so, not spend the
+            # day's allowance and arrive with nothing (2026-12-18: 1,790 s of 1,800, 72 calls,
+            # no deck)
+            spent_calls = len(providers.LOG) - mark
+            if spent_calls >= 4:
+                elapsed = time.monotonic() - started
+                per_call = elapsed / spent_calls
+                remaining = _remaining_calls(st, pipeline)
+                forecast = elapsed + remaining * per_call
+                result["budget"] = {"calls": spent_calls, "seconds_per_call": round(per_call, 1),
+                                    "calls_left": remaining, "forecast_s": round(forecast)}
+                if forecast > deadline_s:
+                    raise _Budget("forecast: %d calls left at %.1fs each needs about %.0fs, past "
+                                  "the %ds deadline (stopped at the %s stage)"
+                                  % (remaining, per_call, forecast, deadline_s, stage_now))
         review = st.get("review") or {}
         deck = st.get("deck") or {}
         result["review"] = {"passed": review.get("passed"), "flagged": review.get("flagged") or []}
@@ -161,6 +202,12 @@ def generate(brief_text, key_provider=None, provider=None, max_calls=None, deadl
                 key = str(row.get("error") or "unknown")[:80]
                 errors[key] = errors.get(key, 0) + 1
         result["errors"] = errors
+        budget = result.setdefault("budget", {})
+        budget.setdefault("calls", len(spent))
+        budget.setdefault("seconds_per_call",
+                          round(result["seconds"] / max(1, len(spent)), 1) if spent else 0.0)
+        budget["model"] = providers.active_model(result.get("provider"))
+        budget["reasoning"] = providers.reasoning_model(budget["model"])
         result["seconds"] = round(time.monotonic() - started, 1)
         # this run's rows are already counted and copied into the state; drop them so a
         # long-lived worker does not accumulate every job's log

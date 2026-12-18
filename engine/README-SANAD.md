@@ -152,7 +152,44 @@ errors: HTTP 503 after 4 attempts x1; PubMed: 2 queries, 3 hits, 3 abstracts kep
 
 The same report is on the job state as `sources_report`.
 
-## Structured output, and the ceiling that goes with it
+## A reasoning model costs reasoning
+A model that thinks before it writes spends most of a ceiling on the hidden reasoning, so a
+ceiling sized for the answer alone truncates every call: on 2026-12-18 gpt-oss-120b turned a
+1,500-token design ceiling into 32 truncation retries in one stage and no deck.
+
+The engine now sizes the ceiling per model. A model whose id looks like a reasoning one
+(`gpt-oss`, `deepseek-r1`, `qwq`, `glm-5`, `nemotron`, `kimi-k2`, `thinking`) gets three times
+the base ceiling, floored at base + 2,500 and capped by `AE_MAX_CEILING` (12,000):
+
+| call | llama-3.3-70b (no reasoning) | gpt-oss-120b (reasoning) |
+| --- | --- | --- |
+| plan | 2,500 | 7,500 |
+| material | 1,500 | 4,500 |
+| design | 2,000 | 6,000 |
+| review, per section | 700 | 2,100 |
+
+`AE_REASONING=1` or `0` overrides the name test for a model the list does not know.
+
+A truncation is retried **once** at twice the ceiling and then that section is reported, not
+retried again: one pass per design step, one retry of that step, and no loop inside it.
+
+## Planning the deadline, not just enforcing it
+The deadline is checked against a forecast as well as the clock. After each step the module
+estimates the calls still to come (two design tries per section without a spec, two review votes
+per batch, one rewrite per rejected section, a recheck pair per batch, assembly), multiplies by
+the measured seconds per call, and if that lands past `deadline_s` it stops early and says so:
+
+```
+{"status": "failed",
+ "reason": "stopped on the run's own limit (forecast: 6 calls left at 18.4s each needs about
+            290s, past the 1800s deadline (stopped at the design stage)); the deck was not assembled",
+ "budget": {"calls": 42, "seconds_per_call": 18.4, "calls_left": 6, "forecast_s": 1063}}
+```
+
+A run that cannot finish now stops and reports, instead of spending a day's allowance to arrive
+empty (2026-12-18: 1,790 s of 1,800, 72 calls, zero slides).
+
+## Tokens and limits per call
 Every stage that reads JSON asks the provider to constrain the reply to JSON: gemini gets
 `responseMimeType: application/json`, groq and the keyless route get
 `response_format: {"type": "json_object"}`. Cloudflare Workers AI has no equivalent switch and

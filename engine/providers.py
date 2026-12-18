@@ -61,6 +61,42 @@ def clear_abort():
     _ABORT_REASON[0] = ""
 
 
+# A reasoning model spends most of a ceiling thinking before it writes the answer, so a ceiling
+# sized for the answer alone truncates every call: on 2026-12-18 gpt-oss-120b turned a 1,500-token
+# design ceiling into 32 truncation retries in one stage and no deck.
+REASONING_HINTS = ("gpt-oss", "deepseek-r1", "qwq", "glm-5", "nemotron", "kimi-k2", "thinking",
+                   "-reason")
+MODEL_ENV_VAR = {"groq": "AE_GROQ_MODEL", "gemini": "AE_GEMINI_MODEL", "cloudflare": "AE_CF_MODEL"}
+
+
+def max_ceiling():
+    return int(os.environ.get("AE_MAX_CEILING") or 12000)
+
+
+def active_model(provider=None):
+    provider = provider or os.environ.get("AE_PROVIDER") or _default_provider()
+    return os.environ.get(MODEL_ENV_VAR.get(provider) or "", "") or ""
+
+
+def reasoning_model(model=None):
+    """Does this model think before it answers? AE_REASONING=1/0 overrides the name test."""
+    flag = (os.environ.get("AE_REASONING") or "").strip().lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    if flag in ("0", "false", "no"):
+        return False
+    name = (model or active_model() or "").lower()
+    return any(hint in name for hint in REASONING_HINTS)
+
+
+def model_ceiling(base, provider=None):
+    """Tokens to ask for on the active model, reasoning included."""
+    base = int(base)
+    if not reasoning_model():
+        return base
+    return min(max_ceiling(), max(base * 3, base + 2500))
+
+
 def http_timeout():
     return float(os.environ.get("AE_HTTP_TIMEOUT") or 90)
 
@@ -449,7 +485,7 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
             if truncated and json_mode:
                 # a reply cut off on the ceiling cannot be parsed and cannot be repaired: the
                 # ceiling is the problem, so raise it once and ask again (2026-12-16)
-                raised = min(max(int(max_tokens), 1) * 2, 8000)
+                raised = min(max(int(max_tokens), 1) * 2, max_ceiling())
                 row.update(model=model, latency_s=round(time.time() - t0, 2),
                            prompt_tokens=pt, completion_tokens=ct, cost_usd=round(cost, 6),
                            ok=False, status=200, finish_reason=finish, request=last_request(),

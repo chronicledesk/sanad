@@ -181,6 +181,8 @@ class Run:
                       "names, review comments - with English. Keep the JSON keys exactly as specified.\n"
                       "أسماء الحقول قديمة: الحقل المسمّى claim_ar أو title_ar أو text_ar يحمل نصًا، وهذا النص "
                       "بالإنجليزية في هذا العرض. اكتب كل المحتوى بالإنجليزية وأبقِ أسماء الحقول كما هي.\n\n") + prompt
+        # the ceiling has to cover the model's own reasoning when it has any
+        max_tokens = providers.model_ceiling(max_tokens, provider=self.provider)
         msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
         return providers.call(msgs, stage=stage, section=section, max_tokens=max_tokens,
                               temperature=temperature, provider=self.provider,
@@ -207,7 +209,7 @@ class Run:
             # early is the most common way a no-forced-JSON provider breaks, and re-asking with
             # the same ceiling just truncates in the same place (2026-12-17)
             raw2 = self.ask(stage, fix, section=section,
-                            max_tokens=min(max(int(max_tokens), 1) * 2, 8000),
+                            max_tokens=min(max(int(max_tokens), 1) * 2, providers.max_ceiling()),
                             temperature=0.1, json_mode=True)
             try:
                 return providers.parse_json(raw2)
@@ -1224,8 +1226,13 @@ def shape_override(run, sec, spec, want):
     return spec
 
 
-def stage_design(run, batch=2, rounds=2):
-    """Per-section slide spec: short bullets, one visual, depth in the notes."""
+def stage_design(run, batch=2, rounds=2, inner_retry=True):
+    """Per-section slide spec: short bullets, one visual, depth in the notes.
+
+    `inner_retry=False` leaves the retry to the caller: the module retries the whole step once,
+    and a retry loop inside the step on top of that is how 51 design calls happened for eight
+    slides on a reasoning model (2026-12-18).
+    """
     run.specs = dict(getattr(run, "specs", {}) or {})
     only = {x.strip() for x in os.environ.get("AE_ONLY", "").split(",") if x.strip()}
     pending = [s for s in run.plan["sections"] if s["id"] not in run.specs and (not only or s["id"] in only)]
@@ -1294,7 +1301,7 @@ def stage_design(run, batch=2, rounds=2):
                     if run.on_progress:
                         run.on_progress()
         queue = failed
-        if not queue:
+        if not queue or not inner_retry:
             break
         still = []
         for sec, issues in queue:
