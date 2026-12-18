@@ -84,3 +84,26 @@ provider call, a background job, or a second consumer of any free tier.
   wake. An in-process self-ping keeps it awake during the day.
 - `gunicorn -w 2 -k gthread --threads 8 --timeout 300`, so any in-memory state is per
   worker.
+
+## The engine's job store
+
+- Jobs live in Postgres (`engine_runs`, plus `engine_slot` for the one-run lock), passed to
+  the engine as `job_store=PgJobStore()` from `app/engine_store.py`. Nothing about a job
+  lives in the worker that started it.
+- Why: the image runs two gunicorn workers. With the module's in-memory default, a status
+  read landed on the worker that did not hold the job and answered `404 unknown job`, and a
+  finished deck could only be downloaded from the worker that built it. Observed on 18 Dec
+  2026: a job was created and the very next status read reported it unknown.
+
+## Cloudflare Workers AI allocation
+
+- The free allocation is 10,000 neurons a day. A deck at the current size costs about 3,072
+  neurons on `@cf/meta/llama-3.3-70b-instruct-fp8-fast` and about 1,885 on
+  `@cf/openai/gpt-oss-120b` (measured 17 Dec 2026).
+- Observed 18 Dec 2026: the allocation did **not** return at 00:00 UTC. A run posted at
+  07:38 UTC failed on its first call with `QUOTA_EXHAUSTED`, 20.8 hours after the previous
+  day's last spend (10:52 UTC on 17 Dec). So the reset boundary is unconfirmed; what we are
+  measuring is the interval between the last spend and the allocation reopening.
+- Do not plan a run on the assumption that a new UTC day restores the quota. Read the quota
+  before posting a job: the probe's `quota` op spends one output token on the configured
+  model, the cheapest signal that separates "spent" from "open".

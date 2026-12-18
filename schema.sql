@@ -176,3 +176,30 @@ CREATE TABLE IF NOT EXISTS ae_jobs (
   note         text,
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- The engine's job state, where every worker can read it. The engine module keeps nothing
+-- in the worker that started a run: this row is the job, so a poll from either gunicorn
+-- worker returns the same status, a restart does not erase it, and the deck a student asked
+-- for is still there when he comes back. Before this, a job lived in one worker's memory and
+-- a status read was a coin flip between "running" and "unknown job" (main 2026-12-18 09:40).
+CREATE TABLE IF NOT EXISTS engine_runs (
+  id           text PRIMARY KEY,
+  status       text NOT NULL DEFAULT 'running',
+  meta         jsonb NOT NULL DEFAULT '{}'::jsonb,
+  pptx         bytea,
+  pdf          bytea,
+  submitted_at timestamptz NOT NULL DEFAULT now(),
+  finished_at  timestamptz
+);
+CREATE INDEX IF NOT EXISTS engine_runs_live ON engine_runs (submitted_at DESC)
+  WHERE status = 'running';
+
+-- One run at a time, across every worker. A single row claimed by exactly one caller: the
+-- UPDATE ... WHERE claimed_at IS NULL is the atomic step the in-memory lock used to be.
+CREATE TABLE IF NOT EXISTS engine_slot (
+  id         int PRIMARY KEY,
+  job_id     text,
+  claimed_at timestamptz,
+  CONSTRAINT engine_slot_one CHECK (id = 1)
+);
+INSERT INTO engine_slot (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

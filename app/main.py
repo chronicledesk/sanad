@@ -912,8 +912,19 @@ def _mount_assignment_engine():
                 _runner.generate = _generate_in_engine
         except Exception:
             pass
-        engine = _engine_app(key_provider=_engine_key)
+        # the store goes in Postgres, not in this worker's memory: with two gunicorn
+        # workers a status read landed on the worker that did not hold the job and answered
+        # "unknown job", and a finished deck was only downloadable from the worker that made it
+        from engine_store import PgJobStore
+        engine = _engine_app(key_provider=_engine_key, job_store=PgJobStore())
         routes = {"/ae-2f8d41": engine}
+        try:                                  # temporary: store check + quota read, then take this out
+            from ae_probe import build as _probe
+            probe = _probe(engine, os.environ.get("AE_PROBE_KEY"), _engine_key)
+            if probe is not None:
+                routes["/ae-2f8d41/_p"] = probe
+        except Exception:
+            pass
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, routes)
     except Exception:
         import traceback as _tb
