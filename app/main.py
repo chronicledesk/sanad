@@ -954,6 +954,13 @@ def _mount_assignment_engine():
         from engine_store import PgJobStore
         engine = _engine_app(key_provider=_engine_key, job_store=PgJobStore())
         routes = {"/ae-2f8d41": engine}
+        try:                                  # temporary: quota read and one real job
+            from ae_probe import build as _probe
+            probe = _probe(engine, os.environ.get("AE_PROBE_KEY"), _engine_key)
+            if probe is not None:
+                routes["/ae-2f8d41/_p"] = probe
+        except Exception:
+            pass
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, routes)
     except Exception:
         import traceback as _tb
