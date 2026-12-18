@@ -367,16 +367,31 @@ def call(messages, *, stage, section=None, max_tokens=1600, temperature=0.35,
                                      % detail)
                     raise _Fatal("cloudflare refused the request: %s" % detail)
                 result = res.get("result") or {}
+                # Two shapes come back from Workers AI: the legacy one carries the text in
+                # result.response (llama-3.3), the OpenAI-compatible one carries it in
+                # result.choices[0].message.content (gpt-oss). Reading only the first made every
+                # gpt-oss reply look empty and failed the brief stage five times (2026-12-18).
+                choice = (result.get("choices") or [{}])[0] or {}
+                msg = choice.get("message") or {}
                 text = result.get("response")
+                if not isinstance(text, str) or not text.strip():
+                    alt = msg.get("content")
+                    if isinstance(alt, str):
+                        text = alt
+                    elif isinstance(alt, list):      # content parts
+                        text = "".join(part.get("text") or ""
+                                       for part in alt if isinstance(part, dict))
                 if not isinstance(text, str):
                     text = json.dumps(text, ensure_ascii=False) if text is not None else ""
                 usage = result.get("usage") or {}
                 pt = int(usage.get("prompt_tokens") or 0)
                 ct = int(usage.get("completion_tokens") or 0)
-                # Workers AI reports no finish reason, so a reply that used its whole ceiling is
-                # the only signal that it was cut off; without this a truncation reached the
-                # parser and read as bad JSON (2026-12-17)
-                finish = "length" if ct and ct >= int(max_tokens) else None
+                # the legacy shape reports no finish reason, so a reply that used its whole
+                # ceiling is the only signal that it was cut off; the OpenAI shape says so
+                # directly. Without this a truncation reached the parser and read as bad JSON
+                # (2026-12-17)
+                finish = choice.get("finish_reason") or (
+                    "length" if ct and ct >= int(max_tokens) else None)
                 cost = 0.0
             elif provider == "gemini":
                 key = os.environ.get("GEMINI_API_KEY")

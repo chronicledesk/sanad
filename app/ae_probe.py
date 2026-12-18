@@ -99,6 +99,18 @@ def build(engine_app, key, key_provider=None):
                            "database_set": bool((os.environ.get("DATABASE_URL") or "").strip())})
         if op == "quota":
             return answer(_quota(key_provider))
+        if op == "cfcall":
+            # one cheap call through the engine's own provider code, so the parsed text and the
+            # shape it came from are visible without spending a whole deck
+            import providers as _pv
+            try:
+                out = _pv.call([{"role": "user", "content":
+                                 "Reply with the single word OK and nothing else."}],
+                               stage="probe", max_tokens=300, temperature=0)
+                return answer({"ok": True, "text": out[0] if isinstance(out, tuple) else str(out),
+                               "raw_type": type(out).__name__})
+            except Exception as exc:
+                return answer({"ok": False, "error": "%s: %s" % (type(exc).__name__, str(exc)[:300])})
         if op == "storecheck":
             return answer(_storecheck(engine_app))
         if op == "start":
