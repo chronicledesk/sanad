@@ -107,3 +107,24 @@ provider call, a background job, or a second consumer of any free tier.
 - Do not plan a run on the assumption that a new UTC day restores the quota. Read the quota
   before posting a job: the probe's `quota` op spends one output token on the configured
   model, the cheapest signal that separates "spent" from "open".
+
+## Workers AI reply shape
+
+- Two shapes come back from `POST /accounts/{id}/ai/run/{model}`: the legacy one carries the
+  text in `result.response` (llama-3.3-70b), the OpenAI-compatible one carries it in
+  `result.choices[0].message.content` (gpt-oss-120b). Reading only the first made every
+  gpt-oss reply look empty: on 18 Dec 2026 a job failed the brief stage five times with
+  `empty completion (finish=None)` and 0/0 tokens, while a one-token probe on the same model
+  returned 200 in the same minute. `engine/providers.py` now reads both, and takes
+  `choices[0].finish_reason` when the reply has one.
+- `calls`, `stage` and `seconds` in a job status are written when the run finishes, so a
+  running job reports zeros until it ends. Read `status` and nothing else mid-run.
+
+## Cloudflare allocation, the measured interval
+
+- 17 Dec 2026 10:52 UTC: last spend of the day.
+- 18 Dec 2026 07:38 UTC: a job failed on QUOTA_EXHAUSTED, 7.6 hours after midnight UTC, so the
+  allocation does not return at 00:00 UTC on this account.
+- 18 Dec 2026 11:14 UTC: a one-token call returned 200, 24 hours 22 minutes after the last
+  spend. Consistent with a rolling ~24 hour window from the spend, not a calendar reset. One
+  observation, so treat it as the interval to keep testing, not as a rule.
