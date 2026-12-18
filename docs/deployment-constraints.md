@@ -119,6 +119,12 @@ provider call, a background job, or a second consumer of any free tier.
   `choices[0].finish_reason` when the reply has one.
 - `calls`, `stage` and `seconds` in a job status are written when the run finishes, so a
   running job reports zeros until it ends. Read `status` and nothing else mid-run.
+- The fix lives in this repo only. A new engine archive overwrites `engine/providers.py`, so
+  before mounting one, check that the both-shapes read is still there (`result.get("response")`
+  falling back to `result["choices"][0]["message"]["content"]`). The signal that it is missing
+  is `_p?op=cfcall` returning empty text, or a job failing the brief stage with
+  `empty completion (finish=None)` and 0/0 tokens. The engine agent is folding the fix into its
+  own repo with a test; until that ships, re-apply the patch after each archive.
 
 ## Cloudflare allocation, the measured interval
 
