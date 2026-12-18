@@ -858,6 +858,8 @@ def attach():
         else:
             return jsonify({"error": "مش قادر أقرا الصيغة دي (%s). ابعت PDF أو Word أو PowerPoint أو صورة JPG/PNG." % name}), 415
     except model.ModelError as e:
+        # the student gets one plain sentence; the reason stays in the host's log
+        app.logger.warning("attach: the image could not be read: %s", e)
         return jsonify({"error": "قراءة الصورة مش متاحة دلوقتي، جرّب تاني بعد شوية"}), 503
     except Exception as e:
         return jsonify({"error": "مش قادر أقرا الملف ده"}), 415
