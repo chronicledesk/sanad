@@ -437,7 +437,10 @@ def _short(text, limit):
     if len(text) <= limit:
         return text
     head = text[:limit].rsplit(" ", 1)[0].rstrip(" ,.،·-–—")
-    return (head or text[:limit].rstrip()) + "…"
+    # three full stops, not U+2026: the ellipsis glyph carries its own right side bearing, so
+    # against a Latin word it renders as «Therapy …» with what looks like a typed space
+    # (measured on the pixels, 2026-12-19)
+    return (head or text[:limit].rstrip()) + "..."
 
 
 @app.get("/api/home")
@@ -460,16 +463,17 @@ def home():
         WHERE sb.student_id=%s ORDER BY sb.added_at DESC""",
         (PROMPT_VERSION, s["id"], s["id"], s["id"], s["id"]))
     tasks, notes = [], []
+    unopened = 0
     # Every book gets a say, not just the newest one, and every line carries the
     # reason it was chosen so the student can see the planner is reading his own
     # work rather than a syllabus. Nothing here is invented: each item is a row.
     for b in books:
         mine = []
         if not b["opened"]:
+            unopened += 1
             mine.append((0, {"kind": "start", "sha": b["sha"], "page": 1,
                              "text": "افتح صفحة ١",
                              "why": "دي أول صفحة في الكتاب، ومنها هقدر أبني لك خطة"}))
-            notes.append("لسه مفتحتش أي صفحة من الكتاب ده، فمش هقدر أقولك إيه اللي وراك")
             tasks.extend(mine)
             continue
 
@@ -601,10 +605,19 @@ def home():
             tasks.append({"kind": r["kind"], "sha": r["sha"], "page": r["page"],
                           "q": r["q_index"], "text": r["text"], "why": r["why"], "done": done})
 
+    # One sentence for every unopened book, not one per book: two books gave the student the
+    # same line twice, with nothing in it to say why there were two (2026-12-19).
+    if unopened == 1:
+        notes.append("لسه مفتحتش أي صفحة من الكتاب ده، فمش هقدر أقولك إيه اللي وراك")
+    elif unopened > 1:
+        notes.append("لسه مفتحتش أي صفحة في أي كتاب من %d، فمش هقدر أقولك إيه اللي وراك"
+                     % unopened)
     if not books:
         notes.append("مفيش كتاب عندك لسه، ارفع كتابك وأنا هبدأ أحسب لك إيه اللي وراك")
     if len(tasks) < 3 and books:
         notes.append("مش هحط لك حاجة مش مبنية على شغلك، فطلعت %d حاجة بس النهاردة" % len(tasks))
+    # the class of bug, not the instance: an identical sentence never prints twice
+    notes = list(dict.fromkeys(notes))
     for b in books:
         b["last_at"] = b["last_at"].isoformat() if hasattr(b.get("last_at"), "isoformat") else b.get("last_at")
     done_n = sum(1 for t in tasks if t.get("done"))
