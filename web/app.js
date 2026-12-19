@@ -236,10 +236,13 @@ async function myQuestions(term, book) {
   // control that does nothing (2026-12-19).
   const bk = d.books || [];
   const cur = d.book || '';
+  // One line that scrolls sideways, «كل الكتب» first, because in an RTL row the first item is
+  // the rightmost and that is the chip that gets him out. A wrapped row dropped the selected
+  // book onto a line of its own, which reads as a broken control and hides the way out (2026-12-19).
   const chips = bk.length > 1 ? `
-    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+    <div class="chiprow">
       ${[{ sha: '', title: 'كل الكتب', count: bk.reduce((a, x) => a + x.count, 0) }].concat(bk).map((b) => `
-        <button class="ghost chip${cur === b.sha ? ' on' : ''}" style="font-size:12px;padding:5px 10px;${cur === b.sha ? 'background:#0f6b56;color:#fff;border-color:#0f6b56' : ''}"
+        <button class="ghost chip${cur === b.sha ? ' on' : ''}"${cur === b.sha ? ' id="chipOn"' : ''}
           onclick="myQuestions('${esc(term || '')}','${b.sha}')">${esc(b.title)} · ${b.count}</button>`).join('')}
     </div>` : '';
   const word = (n) => (n % 100 >= 3 && n % 100 <= 10) ? 'أسئلة' : 'سؤال';
@@ -262,6 +265,8 @@ async function myQuestions(term, book) {
     ${count}
   </div>
   ${list || `<div class="card"><p class="muted">${term ? 'مفيش سؤال فيه الكلمة دي.' : 'لسه مسألتش حاجة. افتح صفحة واسأل، والسؤال هيفضل هنا.'}</p></div>`}`;
+  const on = document.getElementById('chipOn');
+  if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const go = () => myQuestions(document.getElementById('qs').value.trim(), cur);
   document.getElementById('qgo').onclick = go;
   document.getElementById('qs').onkeydown = (e) => { if (e.key === 'Enter') go(); };
