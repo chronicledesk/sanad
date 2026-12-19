@@ -46,7 +46,10 @@ T0 = time.time()
 
 # A deck made for a demo carries a neutral placeholder, never the owner's real name: his
 # name goes on a deck only when he has asked for that deck (main 2026-12-12 14:28).
-STUDENT = os.environ.get("AE_STUDENT", "Student Name")
+# Empty when nothing was asked for: the renderer drops an empty value, so a deck made
+# without a name simply has no name line. It used to default to the literal "Student Name",
+# which then shipped on slide 1 of a real deck (2026-12-19).
+STUDENT = os.environ.get("AE_STUDENT", "").strip()
 GROUP = os.environ.get("AE_GROUP", "")
 
 PLAIN = {

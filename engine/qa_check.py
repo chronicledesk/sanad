@@ -36,7 +36,9 @@ def check(path, expect_ending="شكرًا لحسن استماعكم", allow_stud
 
     found = [t for s in prs.slides for _, t in _texts(s) if any(p in t for p in PLACEHOLDERS)]
     if allow_student_placeholder:
-        found = [t for t in found if "Student Name" not in t]
+        # a placeholder is a placeholder: the exemption for "Student Name" is why it
+        # shipped on slide 1 of a real deck (2026-12-19)
+        pass
     rows.append(("placeholders", not found, "%d found" % len(found) if found else "none"))
 
     section_slides = [s for s in prs.slides if any(t.startswith("القسم") for _, t in _texts(s))]

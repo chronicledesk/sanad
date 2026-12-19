@@ -834,13 +834,14 @@ Return JSON only:
   "visual":{{...}},"notes":"a full explanation the student speaks from for about a minute"}}]}}
 
 Slide rules:
-- 2 to 4 bullets, one idea each, up to 70 characters. Detail belongs in notes.
+- 2 to 4 bullets, one idea each, up to 90 characters. Every bullet is a sentence a student
+  can say out loud: a subject and a verb, no dangling colon, no fragment, no label. If a
+  bullet cannot be said, it is not a bullet. Detail belongs in notes.
 - Every table row must carry a number, a named test or a named protocol with its threshold (week, degree, percent, frequency). Generic rows are refused: drop the row rather than pad it.
 - notes: 3 to 5 full sentences with protocol, durations and measurable criteria, numbers from the facts only.
 - visual is required; choose the best of these shapes only:
   {{"type":"timeline","title":"...","items":[{{"label":"phase name","window":"0-2 weeks","goal":"phase goal","criteria":"transition criterion"}}]}}
      3 to 5 phases. window is required and carries an explicit duration (0-2 weeks, 2-6 weeks) or a measured criterion; relative phrases like "after the acute phase" are refused. The first row is the first phase after surgery, and each row names the activity allowed and the precaution or numeric transition criterion.
-  {{"type":"table","title":"...","headers":["...","...","..."],"rows":[["...","...","..."]]}} 3 to 6 rows, cell up to 40 characters.
   {{"type":"chart","title":"...","unit":"%","labels":["..."],"values":[12,34]}} 3 to 6 values, numbers from the facts only.
   {{"type":"stats","title":"...","items":[{{"value":"0-90 degrees","label":"..."}}]}} 2 to 3 number cards; a value is a number or a short range, at most 8 characters, never a phrase.
   {{"type":"diagram","title":"...","caption":"..."}} anatomy sections only.
@@ -866,7 +867,7 @@ DESIGN_PROMPT = """أنت تُصمّم شريحة عرض تقديمي طبي ل�
   "visual":{{...}},"notes":"شرح كامل للطالب يتحدث منه دقيقة"}}]}}
 
 قواعد الشريحة:
-- من 2 إلى 4 نقاط، كل نقطة فكرة واحدة، حتى 70 حرفًا. التفاصيل في notes.
+- من 2 إلى 4 نقاط، كل نقطة فكرة واحدة، حتى 90 حرفًا. كل نقطة جملة يقولها الطالب بصوته: فاعل وفعل، بلا نقطتين معلقتين وبلا شظية وبلا عنوان. النقطة اللي مش تنفع تتقال مش نقطة. التفاصيل في notes.
 - كل صف في الجدول لازم يحمل رقمًا أو اسم اختبار أو اسم بروتوكول مع حدّه (أسبوع، درجة، نسبة، تكرار).
   الصفوف العامة مثل «معايير ومحطات أساسية» ممنوعة. لو لم تجد ما يسند الصف، احذف الصف وقلّل العدد.
 - notes من 3 إلى 5 جمل كاملة: بروتوكول، مدد، معايير قابلة للقياس، وأرقام من الحقائق فقط.
@@ -878,7 +879,6 @@ DESIGN_PROMPT = """أنت تُصمّم شريحة عرض تقديمي طبي ل�
      المراحل هي مراحل التأهيل بعد الجراحة: الصف الأول هو أول مرحلة بعد العملية، ولا تُدرج
      التهيئة قبل العملية كمرحلة (تُذكر في notes). كل صف يسمّي في goal النشاط أو التمرين
      المسموح في تلك المرحلة، وفي criteria الاحتياط أو معيار الانتقال الرقمي.
-  {{"type":"table","title":"...","headers":["...","...","..."],"rows":[["...","...","..."]]}} من 3 إلى 6 صفوف، الخلية حتى 40 حرفًا.
   {{"type":"chart","title":"...","unit":"%","labels":["..."],"values":[12,34]}} من 3 إلى 6 قيم، الأرقام من الحقائق فقط.
   {{"type":"stats","title":"...","items":[{{"value":"0-90°","label":"..."}}]}} من 2 إلى 3 بطاقات أرقام.
   {{"type":"contrast","title":"...","left":{{"header":"عنوان قصير للعمود","items":[{{"label":"جملة قصيرة"}},{{"label":"جملة قصيرة"}}]}},"right":{{"header":"عنوان قصير للعمود","items":[{{"label":"جملة قصيرة"}},{{"label":"جملة قصيرة"}}]}}}}
@@ -1134,7 +1134,12 @@ def _with_number(text, n=46):
     nums = re.findall(r"\d+(?:[.,]\d+)?", text)
     if nums and not any(x in lab for x in nums):
         i = text.find(nums[0])
-        lab = _clip(text[max(0, i - n // 2):], n)
+        start = max(0, i - n // 2)
+        # starting at an arbitrary index is what cut a word in half: walk forward to the
+        # next space so the row begins on a whole word
+        while 0 < start < len(text) and text[start - 1] != " ":
+            start += 1
+        lab = _clip(text[start:], n)
     return lab
 
 
@@ -1226,7 +1231,7 @@ def shape_override(run, sec, spec, want):
     return spec
 
 
-def stage_design(run, batch=2, rounds=2, inner_retry=True):
+def stage_design(run, batch=4, rounds=2, inner_retry=True):
     """Per-section slide spec: short bullets, one visual, depth in the notes.
 
     `inner_retry=False` leaves the retry to the caller: the module retries the whole step once,
@@ -1400,7 +1405,7 @@ def fallback_spec(run, sec):
     notes = " ".join(c["claim_ar"] for c in claims)
     return {"id": sec["id"], "bullets": bullets,
             "visual": {"type": "table", "title": _t(run, "الحقائق الموثقة لهذا القسم", "Verified facts for this section"),
-                       "headers": ["الحقيقة", "المصدر"], "rows": rows},
+                       "headers": _t(run, ["الحقيقة", "المصدر"], ["Fact", "Source"]), "rows": rows},
             "notes": notes + " (شريحة مبنية آليًا من الحقائق الموثقة، تحتاج مراجعة بشرية.)",
             "fallback": True}
 
@@ -1573,12 +1578,23 @@ def stage_specifics(run, batch=4):
 
 
 def _clip(s, n):
+    """The first whole words that fit, and never a slice.
+
+    The fallback used to be str(s)[:n], which is how «ing beginning at week 12» reached a
+    slide: a sentence cut inside a word reads as a broken fact and no later check can tell
+    it from a real one. When not even the first word fits, the word is returned whole and
+    the layout gives way, because a long word is a layout problem and a sliced word is a
+    lie (2026-12-19).
+    """
+    words = str(s).split()
     out = ""
-    for w in str(s).split():
+    for w in words:
         if len(out) + len(w) + 1 > n:
             break
         out = (out + " " + w).strip()
-    return out or str(s)[:n]
+    if out:
+        return out
+    return words[0] if words else ""
 
 
 def repair_table(run, sec, spec):
@@ -1609,7 +1625,7 @@ def repair_table(run, sec, spec):
         new_rows.append([_clip(c["claim_ar"], 36), ", ".join(nums[:2]) or "-",
                          _clip(run.sources[c["source_id"]]["title"].split("—")[0], 18)])
     v["type"] = "table"
-    v["headers"] = ["البند", "الحد", "المصدر"]
+    v["headers"] = _t(run, ["البند", "الحد", "المصدر"], ["Item", "Threshold", "Source"])
     v["rows"] = new_rows
     v.setdefault("title", "معايير ومدد من المصادر")
     return spec, True
