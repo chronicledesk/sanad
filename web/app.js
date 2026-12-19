@@ -208,8 +208,11 @@ async function uploadFrom(inputId, msgId) {
 }
 
 
-async function myQuestions(term) {
-  const d = await api('/api/questions' + (term ? '?q=' + encodeURIComponent(term) : ''));
+async function myQuestions(term, book) {
+  const qs2 = [];
+  if (term) qs2.push('q=' + encodeURIComponent(term));
+  if (book) qs2.push('book=' + encodeURIComponent(book));
+  const d = await api('/api/questions' + (qs2.length ? '?' + qs2.join('&') : ''));
   const qs = d.questions || [];
   // The list is for finding one question again, not for reading every answer on the way.
   // An answer used to sit open in the card, so thirty questions were thirty walls and the
@@ -228,6 +231,17 @@ async function myQuestions(term) {
       </details>
       ${q.attachment ? `<div class="tiny">معاه ملف: ${esc(q.attachment)}</div>` : ''}
     </div>`).join('');
+  // He remembers «الكتاب الفلاني» as often as he remembers a word, so the books he has
+  // asked in are one tap away. Only when there is more than one: a single chip is a
+  // control that does nothing (2026-12-19).
+  const bk = d.books || [];
+  const cur = d.book || '';
+  const chips = bk.length > 1 ? `
+    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+      ${[{ sha: '', title: 'كل الكتب', count: bk.reduce((a, x) => a + x.count, 0) }].concat(bk).map((b) => `
+        <button class="ghost chip${cur === b.sha ? ' on' : ''}" style="font-size:12px;padding:5px 10px;${cur === b.sha ? 'background:#0f6b56;color:#fff;border-color:#0f6b56' : ''}"
+          onclick="myQuestions('${esc(term || '')}','${b.sha}')">${esc(b.title)} · ${b.count}</button>`).join('')}
+    </div>` : '';
   const word = (n) => (n % 100 >= 3 && n % 100 <= 10) ? 'أسئلة' : 'سؤال';
   const count = qs.length
     ? `<div class="tiny" style="margin-top:8px">${qs.length} ${term ? 'نتيجة للكلمة «' + esc(term) + '»' : word(qs.length)}${(!term && qs.length >= 100) ? '، ودي أول 100. دوّر بكلمة توصل للأقدم.' : ''}</div>`
@@ -244,10 +258,11 @@ async function myQuestions(term) {
       <input id="qs" type="text" placeholder="دور في أسئلتي…" value="${esc(term || '')}" style="flex:1">
       <button id="qgo">دوّر</button>
     </div>
+    ${chips}
     ${count}
   </div>
   ${list || `<div class="card"><p class="muted">${term ? 'مفيش سؤال فيه الكلمة دي.' : 'لسه مسألتش حاجة. افتح صفحة واسأل، والسؤال هيفضل هنا.'}</p></div>`}`;
-  const go = () => myQuestions(document.getElementById('qs').value.trim());
+  const go = () => myQuestions(document.getElementById('qs').value.trim(), cur);
   document.getElementById('qgo').onclick = go;
   document.getElementById('qs').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
