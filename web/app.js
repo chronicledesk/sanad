@@ -228,8 +228,9 @@ async function myQuestions(term) {
       </details>
       ${q.attachment ? `<div class="tiny">معاه ملف: ${esc(q.attachment)}</div>` : ''}
     </div>`).join('');
+  const word = (n) => (n % 100 >= 3 && n % 100 <= 10) ? 'أسئلة' : 'سؤال';
   const count = qs.length
-    ? `<div class="tiny" style="margin-top:8px">${qs.length}${term ? ' نتيجة للكلمة «' + esc(term) + '»' : (qs.length >= 100 ? ' سؤال، ودي أول 100. دوّر بكلمة توصل للأقدم.' : ' سؤال')}</div>`
+    ? `<div class="tiny" style="margin-top:8px">${qs.length} ${term ? 'نتيجة للكلمة «' + esc(term) + '»' : word(qs.length)}${(!term && qs.length >= 100) ? '، ودي أول 100. دوّر بكلمة توصل للأقدم.' : ''}</div>`
     : '';
   app.innerHTML = `
   <div class="row" style="margin-bottom:10px">
