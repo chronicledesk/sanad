@@ -556,7 +556,10 @@ def home():
             continue
         seen.add(key)
         if multi and titles.get(t.get("sha")):
-            t["text"] = "%s · %s" % (t["text"], titles[t["sha"]])
+            # LRI ... PDI around the title: without the isolate the cut mark is a neutral
+            # character, so in an RTL line it jumps to the far left of the Latin title and
+            # reads like a leading ellipsis (2026-12-19)
+            t["text"] = "%s · \u2066%s\u2069" % (t["text"], titles[t["sha"]])
         picked.append(t)
     tasks = picked[:3]
 
