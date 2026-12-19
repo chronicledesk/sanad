@@ -766,48 +766,6 @@ def my_questions():
                     "books": [{"sha": r["sha"], "title": r["title"], "count": r["n"]} for r in books]})
 
 
-SEED_MARK = "[seed] "
-
-
-@app.post("/seeds/questions")
-def seeds_questions():
-    """Synthetic rows so the questions list can be walked at thirty and past the cap.
-
-    Not linked anywhere and not reachable without a session. It can only ever write rows
-    for the student who is signed in, only rows whose question starts with SEED_MARK, and
-    it deletes only those. It exists to prove a screen at thirty and past the hundred row
-    cap without spending a model call, and it goes away with the next deploy (2026-12-19).
-    """
-    st, err = need()
-    if err:
-        return err
-    if request.headers.get("X-Seed") != "yes":
-        return jsonify({"error": "no"}), 403
-    b = request.get_json(force=True, silent=True) or {}
-    if b.get("delete"):
-        return jsonify({"deleted": db.x(
-            "DELETE FROM questions WHERE student_id=%s AND question LIKE %s",
-            (st["id"], SEED_MARK + "%"))})
-    n = max(0, min(int(b.get("n") or 0), 200))
-    books = db.q("""SELECT b.sha, b.title, b.pages FROM books b
-                    JOIN (SELECT sha FROM books ORDER BY pages DESC LIMIT 2) t ON t.sha = b.sha""")
-    if not books:
-        return jsonify({"error": "no books"}), 400
-    made = 0
-    for i in range(n):
-        bk = books[i % len(books)]
-        page = 1 + (i * 7) % max(1, bk["pages"])
-        qtext = (SEED_MARK + "سؤال تجريبي رقم %d عن %s في الصفحة %d"
-                 % (i + 1, ("التحميل", "الالتهاب", "المدى الحركي", "التوازن")[i % 4], page))
-        atext = ("ده رد تجريبي مكتوب عشان أجرّب الشاشة بس، مش رد حقيقي على سؤال حقيقي. "
-                 "السطر التاني بيوري إن الرد بياخد مساحة لما يتفتح، والسطر التالت كمان.")
-        db.x("""INSERT INTO questions(sha, page, student_id, question, answer, created_at)
-                VALUES(%s,%s,%s,%s,%s, now() - (%s || ' days')::interval)""",
-             (bk["sha"], page, st["id"], qtext, atext, str(i % 9)))
-        made += 1
-    return jsonify({"made": made, "books": [b_["title"] for b_ in books]})
-
-
 @app.get("/api/books/<sha>/pages/<int:page>/questions")
 def page_questions(sha, page):
     s, err = need()
