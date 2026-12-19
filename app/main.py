@@ -336,13 +336,16 @@ def explain_stream(sha, page):
             if not text:
                 yield "data: " + json.dumps({"error": "unreadable"}, ensure_ascii=False) + "\n\n"
                 return
-            provider = "gemini"
+            provider = ""
             payload = None
             quick = model.gist(text)
             if quick:
                 yield "data: " + json.dumps({"gist": quick}, ensure_ascii=False) + "\n\n"
             for chunk in model.stream_explain(book["title"], page, text, lang=lang):
                 if isinstance(chunk, dict):
+                    if "__provider__" in chunk:
+                        provider = chunk["__provider__"] or ""
+                        continue
                     payload = chunk
                 else:
                     yield "data: " + json.dumps({"t": chunk}, ensure_ascii=False) + "\n\n"

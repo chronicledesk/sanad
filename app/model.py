@@ -470,6 +470,7 @@ def stream_explain(title, page, text, lang="ar"):
             out = json.loads(clean.strip())
             for d in ("\u2014", "\u2013"):
                 out = json.loads(json.dumps(out, ensure_ascii=False).replace(d, "\u060c "))
+            yield {"__provider__": who}
             yield out
             return
         except Exception as e:
