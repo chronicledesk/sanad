@@ -34,6 +34,13 @@ function drawTop() {
   };
 }
 
+// one control in one place: the way back, with every level on it and each one tappable
+const crumb = (parts) => `<div class="row" style="gap:6px;margin-bottom:10px;font-size:13px">${
+  parts.map((p, i) => i === parts.length - 1
+    ? `<span class="muted">${esc(p.label)}</span>`
+    : `<button class="ghost" style="font-size:13px;padding:5px 10px" onclick="${p.go}">${esc(p.label)}</button><span class="muted">›</span>`
+  ).join('')}</div>`;
+
 async function boot() {
   me = (await api('/api/me')).student;
   drawTop();
@@ -237,7 +244,7 @@ async function openBook(sha) {
   const done = new Set(b.explained);
   const doneEn = new Set(b.explained_en || []);
   app.innerHTML = `
-  <button class="ghost" onclick="books()">→ كتبك</button>
+  ${crumb([{ label: 'كتبك', go: 'books()' }, { label: 'الصفحات' }])}
   <div class="card" style="margin-top:12px">
     <h1>${esc(b.title)}</h1>
     <div class="muted">${b.pages} صفحة · ${done.size} صفحة مشروحة</div>
@@ -326,13 +333,13 @@ async function streamExplain(sha, page, lang, focusQ) {
 
 async function openPage(sha, page, lang, focusQ) {
   lang = lang || 'ar';
-  app.innerHTML = `<button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
-    <div class="card" style="margin-top:12px"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
+  app.innerHTML = `${crumb([{ label: 'كتبك', go: 'books()' }, { label: 'الصفحات', go: `openBook('${sha}')` }, { label: 'الصفحة ' + page }])}
+    <div class="card"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
     <div class="tiny" id="st" style="margin-top:8px"></div></div>
     <div class="card" id="live" style="display:none"><p id="liveText"></p></div>`;
   if (await streamExplain(sha, page, lang, focusQ)) return;
-  app.innerHTML = `<button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
-    <div class="card" style="margin-top:12px"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
+  app.innerHTML = `${crumb([{ label: 'كتبك', go: 'books()' }, { label: 'الصفحات', go: `openBook('${sha}')` }, { label: 'الصفحة ' + page }])}
+    <div class="card"><div class="row"><span class="chip">بنجهز الشرح…</span></div>
     <div class="tiny" id="st" style="margin-top:8px"></div></div>`;
   try {
     let r = await post(`/api/books/${sha}/pages/${page}/explain`, { lang });
@@ -375,11 +382,10 @@ function render(sha, page, p, provider, cached, lang, focusQ) {
       <p class="muted" id="qm${i}" style="display:none"><b>الإجابة النموذجية:</b> ${esc(q.answer)}</p>
     </div>`).join('');
   app.innerHTML = `
-  <button class="ghost" onclick="openBook('${sha}')">→ الصفحات</button>
-  <div class="card" style="margin-top:12px">
+  ${crumb([{ label: 'كتبك', go: 'books()' }, { label: 'الصفحات', go: `openBook('${sha}')` }, { label: 'الصفحة ' + page }])}
+  <div class="card">
     <div class="row" style="justify-content:space-between">
       <h1 style="margin:0">${esc(p.title || 'صفحة ' + page)}</h1>
-      <span class="chip">${esc(provider || '')}</span>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="${lang === 'ar' ? '' : 'ghost'}" onclick="openPage('${sha}',${page},'ar')">عربي</button>
@@ -392,7 +398,7 @@ function render(sha, page, p, provider, cached, lang, focusQ) {
   ${(p.sections || []).map(s => `<div class="card"><h2>${esc(s.heading || '')}</h2>${lines(s.body || '')}</div>`).join('')}
   ${(p.key_points || []).length ? `<div class="card"><h2>${lang === 'en' ? 'Key points' : 'أهم النقط'}</h2><ul>${p.key_points.map(k => `<li>${esc(k)}</li>`).join('')}</ul></div>` : ''}
   ${terms ? `<div class="card"><h2>${lang === 'en' ? 'Terms' : 'المصطلحات'}</h2><div class="row">${terms}</div></div>` : ''}
-  ${quiz ? `<div class="card"><h2>${lang === 'en' ? 'Test yourself' : 'اختبر نفسك'}</h2>${quiz}</div>` : ''}
+  ${quiz ? `<div class="card"><h2>${lang === 'en' ? 'Test yourself' : 'اختبر نفسك'}<span class="tiny" id="qcount"></span></h2>${quiz}</div>` : ''}
   ${p.closing ? `<div class="card"><p>${esc(p.closing)}</p></div>` : ''}
   </div>
   <div class="card">
@@ -412,17 +418,21 @@ function render(sha, page, p, provider, cached, lang, focusQ) {
   </div>`;
   // what he already answered here, so the page remembers him instead of starting blank
   api(`/api/books/${sha}/pages/${page}/attempts`).then(d => {
-    (d.attempts || []).forEach(a => {
+    const rows = d.attempts || [];
+    rows.forEach(a => {
       const g = document.getElementById('qg' + a.q);
       if (!g) return;
+      const stamp = a.at ? ' · ' + when(a.at) : '';
       if (a.correct) {
-        g.innerHTML = '<span style="color:#0f6b60;font-weight:700">إجابتك قبل كده: صح ✓</span>';
+        g.innerHTML = '<span style="color:#0f6b60;font-weight:700">إجابتك قبل كده: صح ✓</span>' + esc(stamp);
       } else {
-        g.innerHTML = '<span style="color:#a33;font-weight:700">إجابتك قبل كده: غلط</span> — ' + esc(a.answer || '');
+        g.innerHTML = '<span style="color:#a33;font-weight:700">إجابتك قبل كده: غلط</span> — ' + esc(a.answer || '') + esc(stamp);
         const m = document.getElementById('qm' + a.q);
         if (m) m.style.display = 'block';
       }
     });
+    const c = document.getElementById('qcount');
+    if (c && rows.length) c.textContent = ' · جاوبت ' + rows.length + ' من ' + (p.quiz || []).length;
   }).catch(() => {});
   document.querySelectorAll('button[data-qi]').forEach((btn) => {
     btn.onclick = async () => {
@@ -437,6 +447,15 @@ function render(sha, page, p, provider, cached, lang, focusQ) {
         const r = await post(`/api/books/${sha}/pages/${page}/quiz/${i}/answer`, { answer: ans });
         out.innerHTML = (r.correct ? 'صح، ' : 'غلط، ') + esc(r.why || '');
         document.getElementById('qm' + i).style.display = '';
+        if (!r.correct) {
+          // a wrong answer with no way back is a closed door
+          const again = document.createElement('button');
+          again.className = 'ghost';
+          again.style.marginInlineStart = '8px';
+          again.textContent = 'جرّب تاني';
+          again.onclick = () => { input.value = ''; input.focus(); again.remove(); };
+          out.appendChild(again);
+        }
         if (r.correct) {
           out.innerHTML += ' <b>ظبطتها، وهتتشال من خطة النهاردة.</b> '
             + '<button class="ghost" onclick="home()">→ النهاردة</button>';
