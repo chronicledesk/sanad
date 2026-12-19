@@ -395,6 +395,26 @@ def ask(sha, page):
     return jsonify(ans)
 
 
+@app.get("/api/books/<sha>/pages/<int:page>/attempts")
+def attempts(sha, page):
+    """What this student already answered on this page, one row per question.
+
+    The page used to forget: reopening it showed a blank quiz even after he had answered and
+    been told he was wrong, so his own work left no trace where he did it (2026-12-19).
+    """
+    s, err = need()
+    if err:
+        return err
+    rows = db.q("""
+        SELECT DISTINCT ON (q_index) q_index, answer, correct, why, created_at
+        FROM quiz_attempts
+        WHERE student_id=%s AND sha=%s AND page=%s
+        ORDER BY q_index, created_at DESC""", (s["id"], sha, page))
+    return jsonify({"attempts": [{"q": r["q_index"], "answer": r["answer"],
+                                  "correct": r["correct"], "why": r["why"],
+                                  "at": r["created_at"].isoformat()} for r in rows]})
+
+
 @app.post("/api/books/<sha>/pages/<int:page>/quiz/<int:qi>/answer")
 def quiz_answer(sha, page, qi):
     """Mark one quiz answer and keep it. The Examiner's only output is this row."""

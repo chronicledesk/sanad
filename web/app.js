@@ -410,6 +410,20 @@ function render(sha, page, p, provider, cached, lang, focusQ) {
     <div class="tiny" id="qhint" style="margin-top:6px"></div>
     <div id="thread"></div>
   </div>`;
+  // what he already answered here, so the page remembers him instead of starting blank
+  api(`/api/books/${sha}/pages/${page}/attempts`).then(d => {
+    (d.attempts || []).forEach(a => {
+      const g = document.getElementById('qg' + a.q);
+      if (!g) return;
+      if (a.correct) {
+        g.innerHTML = '<span style="color:#0f6b60;font-weight:700">إجابتك قبل كده: صح ✓</span>';
+      } else {
+        g.innerHTML = '<span style="color:#a33;font-weight:700">إجابتك قبل كده: غلط</span> — ' + esc(a.answer || '');
+        const m = document.getElementById('qm' + a.q);
+        if (m) m.style.display = 'block';
+      }
+    });
+  }).catch(() => {});
   document.querySelectorAll('button[data-qi]').forEach((btn) => {
     btn.onclick = async () => {
       const i = btn.getAttribute('data-qi');
