@@ -239,6 +239,33 @@ async function myQuestions(term) {
   document.getElementById('qs').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
 
+// A textbook is not a wall of numbers. Above sixty pages the grid is cut into blocks of
+// twenty, each behind one line, and the block the student is working in is already open. Below
+// that the flat grid stays, because a block line for a 24 page book is one click for nothing.
+function pageBlocks(b, sha, done, doneEn, opened) {
+  const cell = (p) => `
+    <div class="pg ${done.has(p) ? 'on' : (doneEn.has(p) ? 'on' : '')}" onclick="openPage('${sha}',${p})">
+      <b>${p}</b><span class="tiny">${opened.has(p) ? (done.has(p) ? 'قريتها' : 'فتحتها') : (done.has(p) ? 'مشروحة' : (doneEn.has(p) ? 'مشروحة EN' : 'لسه'))}</span>
+    </div>`;
+  const flat = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i).map(cell).join('');
+  if (b.pages <= 60) return `<div class="pages">${flat(1, b.pages)}</div>`;
+  const BLOCK = 20;
+  const at = b.next_page || 1;
+  let out = '';
+  for (let start = 1; start <= b.pages; start += BLOCK) {
+    const end = Math.min(start + BLOCK - 1, b.pages);
+    const open = at >= start && at <= end;
+    const explainedHere = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter(p => done.has(p)).length;
+    out += `<details ${open ? 'open' : ''} style="margin-bottom:8px">
+      <summary style="cursor:pointer;padding:8px 2px;font-weight:700">صفحات ${start}–${end}${
+        explainedHere ? `<span class="tiny" style="font-weight:400"> · ${explainedHere} مشروحة</span>` : ''}${
+        open ? '<span class="tiny" style="font-weight:400"> · اللي انت فيه</span>' : ''}</summary>
+      <div class="pages" style="margin-top:10px">${flat(start, end)}</div>
+    </details>`;
+  }
+  return out;
+}
+
 async function openBook(sha) {
   const b = await api('/api/books/' + sha);
   const done = new Set(b.explained);
@@ -257,12 +284,7 @@ async function openBook(sha) {
       <input id="jp" type="text" inputmode="numeric" placeholder="صفحة رقم">
       <button class="ghost" id="jgo">روح</button>
     </div>
-    <div class="pages" style="margin-top:14px">
-      ${Array.from({ length: b.pages }, (_, i) => i + 1).map(p => `
-        <div class="pg ${done.has(p) ? 'on' : (doneEn.has(p) ? 'on' : '')}" onclick="openPage('${sha}',${p})">
-          <b>${p}</b><span class="tiny">${opened.has(p) ? (done.has(p) ? 'قريتها' : 'فتحتها') : (done.has(p) ? 'مشروحة' : (doneEn.has(p) ? 'مشروحة EN' : 'لسه'))}</span>
-        </div>`).join('')}
-    </div>
+    <div style="margin-top:14px">${pageBlocks(b, sha, done, doneEn, opened)}</div>
   </div>`;
   const go = () => {
     const n = parseInt((document.getElementById('jp').value || '').replace(/[^0-9]/g, ''), 10);
