@@ -256,8 +256,10 @@ function pageBlocks(b, sha, done, doneEn, opened) {
     const end = Math.min(start + BLOCK - 1, b.pages);
     const open = at >= start && at <= end;
     const explainedHere = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter(p => done.has(p)).length;
-    out += `<details ${open ? 'open' : ''} style="margin-bottom:8px">
-      <summary style="cursor:pointer;padding:8px 2px;font-weight:700">صفحات ${start}–${end}${
+    // dir on the details, not only on the text: the disclosure marker is positioned by the
+    // element's own direction, so in an RTL line it sat at the far left (2026-12-19)
+    out += `<details ${open ? 'open' : ''} dir="rtl" style="margin-bottom:8px">
+      <summary style="cursor:pointer;padding:8px 2px;font-weight:700">صفحات <span dir="ltr">${start}-${end}</span>${
         explainedHere ? `<span class="tiny" style="font-weight:400"> · ${explainedHere} مشروحة</span>` : ''}${
         open ? '<span class="tiny" style="font-weight:400"> · اللي انت فيه</span>' : ''}</summary>
       <div class="pages" style="margin-top:10px">${flat(start, end)}</div>
