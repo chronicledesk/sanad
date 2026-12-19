@@ -213,17 +213,17 @@ async function myQuestions(term) {
   const qs = d.questions || [];
   // The list is for finding one question again, not for reading every answer on the way.
   // An answer used to sit open in the card, so thirty questions were thirty walls and the
-  // only way to the one from last week was to read them all. The question, its book, its page
-  // and its day are one line each now, and the answer opens on a tap (2026-12-19).
+  // only way to the one from last week was to read them all. The line the student scans is
+  // the question itself, with its book, its page and its day above it; tapping the question
+  // opens the answer under it (2026-12-19).
   const list = qs.map((q) => `
     <div class="card" style="margin-bottom:8px">
       <div class="row" style="justify-content:space-between">
         <span class="tiny">${esc(q.title || '')} · صفحة ${q.page} · ${esc(when(q.created_at))}</span>
         <button class="ghost" onclick="openPage('${q.sha}',${q.page})">افتح الصفحة</button>
       </div>
-      <div class="ask-q">${esc(q.question)}</div>
       <details class="ans" dir="rtl">
-        <summary class="tiny">الرد</summary>
+        <summary class="ask-q">${esc(q.question)}</summary>
         <div class="ask-a">${lines(q.answer)}</div>
       </details>
       ${q.attachment ? `<div class="tiny">معاه ملف: ${esc(q.attachment)}</div>` : ''}
