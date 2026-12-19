@@ -773,19 +773,17 @@ SEED_MARK = "[seed] "
 def seeds_questions():
     """Synthetic rows so the questions list can be walked at thirty and past the cap.
 
-    Not a student route and not linked anywhere. It is guarded by the same shared secret
-    the assignment engine uses, it only ever writes rows whose question starts with
-    SEED_MARK, and it deletes only those. It exists to prove a screen costs no model call
-    and goes away with the next deploy (2026-12-19).
+    Not linked anywhere and not reachable without a session. It can only ever write rows
+    for the student who is signed in, only rows whose question starts with SEED_MARK, and
+    it deletes only those. It exists to prove a screen at thirty and past the hundred row
+    cap without spending a model call, and it goes away with the next deploy (2026-12-19).
     """
-    secret = (os.environ.get("AE_SHARED_SECRET") or "").strip()
-    if not secret or request.headers.get("X-AE-Secret") != secret:
+    st, err = need()
+    if err:
+        return err
+    if request.headers.get("X-Seed") != "yes":
         return jsonify({"error": "no"}), 403
     b = request.get_json(force=True, silent=True) or {}
-    st = db.q("SELECT id FROM students WHERE email=%s",
-              ((b.get("email") or "").strip().lower(),), one=True)
-    if not st:
-        return jsonify({"error": "no such student"}), 404
     if b.get("delete"):
         return jsonify({"deleted": db.x(
             "DELETE FROM questions WHERE student_id=%s AND question LIKE %s",
