@@ -1234,6 +1234,32 @@ def shape_override(run, sec, spec, want):
     return spec
 
 
+def no_table(run, sec, spec):
+    """A fact and source grid is a research worksheet, not a slide.
+
+    The design prompt no longer offers the shape, but a fallback, a repair path or the
+    model's own memory of the old schema can still build one, and a shape that can come
+    back is a shape that comes back. Any table becomes a list of its own sentences; the
+    citation is already on the slide's source line and does not need a column (2026-12-19).
+    """
+    v = spec.get("visual") or {}
+    if v.get("type") != "table":
+        return spec
+    items = []
+    for row in (v.get("rows") or []):
+        if not row:
+            continue
+        label = " ".join(str(row[0]).split())
+        if label:
+            items.append({"label": label})
+    out = dict(spec)
+    out["visual"] = {"type": "list",
+                     "title": v.get("title") or _t(run, "نقاط القسم", "Key points"),
+                     "items": items[:4]}
+    run.say("design", "%s جدول الحقائق اتحوّل لنقاط: الشريحة مش ورقة بحث" % sec["id"])
+    return out
+
+
 def stage_design(run, batch=4, rounds=2, inner_retry=True):
     """Per-section slide spec: short bullets, one visual, depth in the notes.
 
@@ -1275,6 +1301,7 @@ def stage_design(run, batch=4, rounds=2, inner_retry=True):
                 spec, chart_note = enforce_chart_grounding(run, sec, spec)
                 if chart_note:
                     run.say("design", "%s %s" % (sec["id"], chart_note["detail"]))
+                spec = no_table(run, sec, spec)
                 issues = checks.check_slide_spec(spec, sec, _allowed_for(run, sec), run.plan["glossary"])
                 if issues and all(i["code"] in ("spec.table_row_vague", "spec.table_ragged") for i in issues):
                     spec2, changed = repair_table(run, sec, spec)
@@ -1393,22 +1420,21 @@ def fallback_spec(run, sec):
     if not claims:
         return None
     def clip(s, n=70):
-        words, out = s.split(), ""
+        words, out = str(s).split(), ""
         for w in words:
             if len(out) + len(w) + 1 > n:
                 break
             out = (out + " " + w).strip()
-        return out or s[:n]
+        # never a mid-word slice, even when the first word is longer than the budget
+        return out or (words[0] if words else "")
     bullets = [clip(c["claim_ar"]) for c in claims[:3]]
-    def sname(sid):
-        src = run.sources[sid]
-        name = (src.get("short") or src["title"].split("—")[0]).strip()
-        return clip(name, 34)
-    rows = [[_with_number(c["claim_ar"], 44), sname(c["source_id"])] for c in claims[:4]]
     notes = " ".join(c["claim_ar"] for c in claims)
+    # the fallback is still a slide: the section's own sentences, not a fact grid with a
+    # source column. The citation is on the slide's source line (2026-12-19).
     return {"id": sec["id"], "bullets": bullets,
-            "visual": {"type": "table", "title": _t(run, "الحقائق الموثقة لهذا القسم", "Verified facts for this section"),
-                       "headers": _t(run, ["الحقيقة", "المصدر"], ["Fact", "Source"]), "rows": rows},
+            "visual": {"type": "list",
+                       "title": _t(run, "نقاط القسم", "Key points"),
+                       "items": [{"label": clip(c["claim_ar"], 104)} for c in claims[:4]]},
             "notes": notes + " (شريحة مبنية آليًا من الحقائق الموثقة، تحتاج مراجعة بشرية.)",
             "fallback": True}
 
