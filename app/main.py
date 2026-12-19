@@ -426,6 +426,20 @@ def quiz_answer(sha, page, qi):
                     "model_answer": q.get("answer") or "", "provider": g["provider"]})
 
 
+def _short(text, limit):
+    """Cut a book title at a word boundary, and say that it was cut.
+
+    The home screen used to slice the title at a fixed character count, so a student read
+    «افتح صفحة ١ من «Clinical Rehabilitation of t»»: cut mid-word, the closing quote landing
+    after the cut, and the opening one never rendered at all (2026-12-19).
+    """
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    head = text[:limit].rsplit(" ", 1)[0].rstrip(" ,.،·-–—")
+    return (head or text[:limit].rstrip()) + "…"
+
+
 @app.get("/api/home")
 def home():
     """The planner. No model call, no guessing: every line is a row.
@@ -453,7 +467,7 @@ def home():
         mine = []
         if not b["opened"]:
             mine.append((0, {"kind": "start", "sha": b["sha"], "page": 1,
-                             "text": "افتح صفحة ١ من «%s»" % b["title"][:40],
+                             "text": "افتح صفحة ١",
                              "why": "دي أول صفحة في الكتاب، ومنها هقدر أبني لك خطة"}))
             notes.append("لسه مفتحتش أي صفحة من الكتاب ده، فمش هقدر أقولك إيه اللي وراك")
             tasks.extend(mine)
@@ -533,7 +547,7 @@ def home():
                              "why": "دي أكتر صفحة سألت عنها، يبقى فيها حاجة مش واضحة"}))
         tasks.extend(mine)
 
-    titles = {b["sha"]: (b["title"] or "")[:28] for b in books}
+    titles = {b["sha"]: _short(b["title"], 34) for b in books}
     multi = len(books) > 1
     picked, seen = [], set()
     for _, t in sorted(tasks, key=lambda p: p[0]):
