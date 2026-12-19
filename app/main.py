@@ -14,6 +14,8 @@ import time
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 
+import psycopg2.extras
+
 import db
 import ae_jobs
 import model
@@ -190,11 +192,16 @@ def upload():
         pages = doc.page_count
         db.x("INSERT INTO books(sha,title,subject,pages,pdf) VALUES(%s,%s,%s,%s,%s)",
              (sha, title[:200], (request.form.get("subject") or "")[:80], pages, raw))
-        for i in range(pages):
-            txt = doc[i].get_text("text") or ""
-            db.x("INSERT INTO pages(sha,page,text) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
-                 (sha, i + 1, txt))
+        # One round trip for the whole book, not one per page. A 320-page textbook was 320
+        # separate inserts to Neon and the upload sat on "بنرفع الكتاب" for two minutes and
+        # fifteen seconds; the extraction itself was a few seconds of that (2026-12-19).
+        rows = [(sha, i + 1, doc[i].get_text("text") or "") for i in range(pages)]
         doc.close()
+        with db.conn().cursor() as cur:
+            psycopg2.extras.execute_values(
+                cur,
+                "INSERT INTO pages(sha,page,text) VALUES %s ON CONFLICT DO NOTHING",
+                rows, page_size=200)
         # A book whose every page already carries text never needs its PDF
         # again, and leaving it in Postgres means every later read of it is
         # billed outbound traffic. Scanned books keep theirs for transcription.
