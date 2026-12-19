@@ -52,6 +52,14 @@ page renderer, the English side, and the store all keep working.
    sees first after the gist.
 2. One call per section, each with its own token ceiling, streamed as it is
    written. Section bodies are 120 to 150 words, so no call goes near a ceiling.
+   Once the headings are known the section calls start together, not one after
+   another: run in sequence, four calls is four times the wait for the last one,
+   and run together the page costs roughly its slowest section rather than their
+   sum.
+
+   The stream still emits sections in page order. A section that finishes early
+   waits for its turn in the stream rather than jumping ahead, so the student
+   reading top to bottom never has section three while section one is empty.
 3. One call for terms, key points and quiz together.
 
 Four or five calls per page instead of one. That is the price, and it is paid
