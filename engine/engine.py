@@ -892,7 +892,10 @@ DESIGN_PROMPT = """أنت تُصمّم شريحة عرض تقديمي طبي ل�
 - لا تكتب أسماء باحثين ولا أسماء مراجع لاتينية داخل الشريحة أو الرسم؛ ضعها في notes."""
 
 
-VISUAL_CYCLE = ("table", "stats", "timeline", "list", "contrast", "callout")
+# The table led the cycle, so every content section became a two column fact and source
+# grid, which is a research worksheet and not a slide. The cycle starts on shapes that
+# carry a sentence (2026-12-19).
+VISUAL_CYCLE = ("stats", "timeline", "list", "contrast", "callout")
 VISUAL_KEYS = (
     # a section that splits its subject into two poles, or that has one message to land, gets a
     # text-only layout before the table rules see it: these need no numbers and no dates
