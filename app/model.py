@@ -339,12 +339,12 @@ def _groq_key():
         return ""
 
 
-def _groq(prompt, stream, timeout=120):
+def _groq(prompt, stream, timeout=120, max_tokens=900):
     key = _groq_key()
     if not key:
         raise ModelError("no GROQ_API_KEY")
     body = {"model": GROQ_MODEL, "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.35, "max_tokens": 900, "stream": bool(stream)}
+            "temperature": 0.35, "max_tokens": max_tokens, "stream": bool(stream)}
     req = urllib.request.Request(GROQ_URL, data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json",
                                           "User-Agent": "sanad/1.0",
@@ -359,8 +359,8 @@ def _groq(prompt, stream, timeout=120):
     return r
 
 
-def _groq_stream(prompt):
-    with _groq(prompt, True) as r:
+def _groq_stream(prompt, max_tokens=900):
+    with _groq(prompt, True, max_tokens=max_tokens) as r:
         for raw in r:
             line = raw.decode("utf-8", "ignore").strip()
             if not line.startswith("data:"):
@@ -458,7 +458,7 @@ def stream_explain(title, page, text, lang="ar"):
     for who in order:
         buf = ""
         try:
-            chunks = _stream_long(prompt) if who == "gemini" else _groq_stream(prompt)
+            chunks = _stream_long(prompt) if who == "gemini" else _groq_stream(prompt, max_tokens=2400)
             for chunk in chunks:
                 buf += chunk
                 yield chunk
