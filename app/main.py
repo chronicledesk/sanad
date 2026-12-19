@@ -152,6 +152,23 @@ def login():
     return r
 
 
+@app.post("/api/logout")
+def logout():
+    """End the session in the database, not only on the screen.
+
+    A PT student in Egypt is as likely to open this on a lab machine or a friend's phone as
+    on his own. Clearing the cookie alone would leave the row alive, so a copied cookie would
+    still open his books, his questions and his mistakes. The row goes first (2026-12-19).
+    """
+    tok = request.cookies.get("sanad")
+    if tok:
+        db.x("DELETE FROM sessions WHERE token=%s", (tok,))
+    g.student = None
+    r = jsonify({"ok": True})
+    r.set_cookie("sanad", "", httponly=True, samesite="Lax", secure=True, max_age=0)
+    return r
+
+
 @app.get("/api/me")
 def me():
     s = student()

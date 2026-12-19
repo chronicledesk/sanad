@@ -21,8 +21,17 @@ const lines = (s) => esc(s).split('\n').map(l => l.trim()).filter(Boolean).map(l
 
 function drawTop() {
   topbar.innerHTML = me
-    ? `<span class="chip">${esc(me.name)}</span>`
+    ? `<span class="chip">${esc(me.name)}</span>
+       <button class="ghost" id="out" style="margin-inline-start:8px;font-size:13px;padding:6px 12px">خروج</button>`
     : '';
+  const out = document.getElementById('out');
+  if (out) out.onclick = async () => {
+    // the server deletes the session row; the screen only follows it
+    try { await post('/api/logout'); } catch (e) {}
+    me = null;
+    drawTop();
+    auth();
+  };
 }
 
 async function boot() {
