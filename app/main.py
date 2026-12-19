@@ -247,6 +247,18 @@ def book(sha):
         (sha, model.PROMPT_VERSION_EN))]
     b["explained"] = explained
     b["explained_en"] = explained_en
+    # Where to go next, so the grid is not a wall of numbers he has to scan. The student's own
+    # progress on this book, and the first page he has not opened (2026-12-19).
+    opened = [r["page"] for r in db.q(
+        "SELECT page FROM page_opens WHERE student_id=%s AND sha=%s ORDER BY page",
+        (s["id"], sha))]
+    b["opened"] = opened
+    seen = set(opened)
+    last = max(opened) if opened else 0
+    nxt = next((p for p in range(max(last, 1), b["pages"] + 1) if p not in seen), None)
+    if nxt is None:
+        nxt = next((p for p in range(1, b["pages"] + 1) if p not in seen), None)
+    b["next_page"] = nxt
     return jsonify(b)
 
 

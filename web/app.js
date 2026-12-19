@@ -243,11 +243,16 @@ async function openBook(sha) {
   const b = await api('/api/books/' + sha);
   const done = new Set(b.explained);
   const doneEn = new Set(b.explained_en || []);
+  const opened = new Set(b.opened || []);
   app.innerHTML = `
   ${crumb([{ label: 'كتبك', go: 'books()' }, { label: 'الصفحات' }])}
   <div class="card" style="margin-top:12px">
     <h1>${esc(b.title)}</h1>
-    <div class="muted">${b.pages} صفحة · ${done.size} صفحة مشروحة</div>
+    <div class="muted">${b.pages} صفحة · ${done.size} صفحة مشروحة${opened.size ? ` · فتحت ${opened.size}` : ''}</div>
+    ${b.next_page ? `<div class="row" style="margin-top:12px">
+      <button onclick="openPage('${sha}',${b.next_page})">${opened.size ? 'كمّل من صفحة ' + b.next_page : 'ابدأ من صفحة ' + b.next_page}</button>
+      ${opened.size ? `<span class="tiny">${opened.size} صفحة فتحتها قبل كده</span>` : '<span class="tiny">أول صفحة في الكتاب</span>'}
+    </div>` : '<div class="tiny" style="margin-top:10px">فتحت كل صفحات الكتاب</div>'}
     <div class="jump">
       <input id="jp" type="text" inputmode="numeric" placeholder="صفحة رقم">
       <button class="ghost" id="jgo">روح</button>
@@ -255,7 +260,7 @@ async function openBook(sha) {
     <div class="pages" style="margin-top:14px">
       ${Array.from({ length: b.pages }, (_, i) => i + 1).map(p => `
         <div class="pg ${done.has(p) ? 'on' : (doneEn.has(p) ? 'on' : '')}" onclick="openPage('${sha}',${p})">
-          <b>${p}</b><span class="tiny">${done.has(p) ? 'مشروحة' : (doneEn.has(p) ? 'مشروحة EN' : 'لسه')}</span>
+          <b>${p}</b><span class="tiny">${opened.has(p) ? (done.has(p) ? 'قريتها' : 'فتحتها') : (done.has(p) ? 'مشروحة' : (doneEn.has(p) ? 'مشروحة EN' : 'لسه'))}</span>
         </div>`).join('')}
     </div>
   </div>`;
