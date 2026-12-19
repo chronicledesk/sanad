@@ -450,7 +450,10 @@ def stream_explain(title, page, text, lang="ar"):
     """
     tpl = PROMPT_EN if lang == "en" else PROMPT
     prompt = tpl.format(title=title or "", page=page, text=(text or "")[:6000])
-    order = ["gemini", "groq"]
+    # Groq first, the same order the question path has always used, because its first
+    # token lands in well under a second where a whole page explanation on Gemini began
+    # 95 seconds after the request (measured 2026-12-19). Gemini stays as the fallback.
+    order = ["groq", "gemini"]
     last = None
     for who in order:
         buf = ""
