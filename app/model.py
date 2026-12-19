@@ -15,8 +15,8 @@ API = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateConten
 MODEL = os.environ.get("SANAD_MODEL", "gemini-3.8-flash")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = os.environ.get("SANAD_GROQ_MODEL", "openai/gpt-oss-120b")
-PROMPT_VERSION = "sanad-page-v2"
-PROMPT_VERSION_EN = "sanad-page-en-v2"
+PROMPT_VERSION = "sanad-page-v3"
+PROMPT_VERSION_EN = "sanad-page-en-v3"
 
 
 def lang_of(prompt_ver):
@@ -48,6 +48,7 @@ PROMPT = """أنت مدرّس علاج طبيعي مصري، بتشرح لطال
 ٥. ممنوع الشرطة الطويلة، وممنوع أي إيموجي.
 ٦. العناوين أولاً/ثانياً/ثالثاً بالترتيب، وبنفس ترتيب الصفحة.
 ٧. الكويز من الصفحة نفسها، وسؤال واحد على الأقل تطبيقي (OSCE) لو الصفحة عملية.
+٨. الطول: الشرح كله حوالي ٤٥٠ كلمة. overview جملتين، و٣ أقسام بالكتير، كل قسم من ١٢٠ لـ ١٥٠ كلمة، واقف لما تخلصهم. الطالب بيقرا على موبايل، والشرح الطويل مش بيتقرا.
 """
 
 
@@ -78,6 +79,7 @@ Rules:
 5. No em dash or en dash, no emoji.
 6. Headings First / Second / Third in the order of the page.
 7. At least one applied (OSCE style) question when the page is clinical.
+8. Length: the whole explanation is about 450 words. A two sentence overview, at most three sections of 120 to 150 words each, and then stop. The student reads this on a phone and a long explanation does not get read.
 """
 
 
@@ -416,10 +418,17 @@ def _stream(prompt, timeout=180):
                         yield t
 
 
-GIST_PROMPT = """دي صفحة من كتاب علاج طبيعي بالإنجليزي. اكتب بالعربي المصري جملتين بس: الصفحة دي بتشرح إيه، وإيه أهم حاجة الطالب ياخدها منها. من غير مقدمات ولا عناوين، جملتين على طول.
+GIST_PROMPT = """دي صفحة من كتاب علاج طبيعي بالإنجليزي، والطالب بيفتحها أول مرة.
 
 --- نص الصفحة ---
-{text}"""
+{text}
+
+اكتب بالعربي المصري جملتين بس، كأنك دكتور قاعد جنبه وبيشرح له الصفحة بصوته:
+- الجملة الأولى: الحقيقة العلمية اللي في الصفحة نفسها، وابدأ بيها على طول. ممنوع تبدأ بـ«الصفحة دي بتشرح» أو «الصفحة بتتكلم عن» أو «الصفحة بتوضح» أو أي كلام عن الصفحة بدل المعلومة.
+- الجملة التانية: ليه ده مهم في العيادة، يعني إيه اللي يحصل للمريض لو الطالب غلط أو نسي.
+- كل مصطلح علمي عربي وبعده اللاتيني بين قوسين، زي: التهاب (inflammation)، تحميل متحكم فيه (controlled loading).
+- من غير مقدمة ولا عناوين ولا إيموجي ولا شرطة طويلة. جملتين بس واقف.
+"""
 
 
 def gist(text):
